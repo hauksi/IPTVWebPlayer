@@ -74,6 +74,23 @@
         <div id="now-playing-name" class="now-playing-name text-muted">No channel selected</div>
         <div id="now-playing-group" class="now-playing-group"></div>
       </div>
+      <!-- EPG: current programme info -->
+      <div class="epg-bar" id="epg-bar" style="display:none;">
+        <div class="epg-current">
+          <span class="epg-label">Now</span>
+          <span id="epg-current-title" class="epg-title"></span>
+          <span id="epg-current-time" class="epg-time"></span>
+        </div>
+        <div class="epg-progress-wrap">
+          <div class="epg-progress-track">
+            <div class="epg-progress-fill" id="epg-progress"></div>
+          </div>
+        </div>
+        <div class="epg-next" id="epg-next-wrap" style="display:none;">
+          <span class="epg-label">Next</span>
+          <span id="epg-next-title" class="epg-title text-muted"></span>
+        </div>
+      </div>
     </div>
   </main>
 </div>

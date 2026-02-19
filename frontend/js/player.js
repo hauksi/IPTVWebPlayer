@@ -4,6 +4,8 @@
 let allChannels = [];
 let currentChannelId = null;
 let hlsInstance = null;
+let epgTimer = null;       // interval that refreshes the EPG progress bar
+let epgRefreshTimer = null; // timeout to re-fetch EPG when current programme ends
 
 // ── Elements ───────────────────────────────────────────────────────────────────
 const videoEl          = document.getElementById('video-player');
@@ -15,6 +17,12 @@ const loadingOverlayEl = document.getElementById('loading-overlay');
 const nowPlayingName   = document.getElementById('now-playing-name');
 const nowPlayingGroup  = document.getElementById('now-playing-group');
 const nowPlayingLogo   = document.getElementById('now-playing-logo');
+const epgBar           = document.getElementById('epg-bar');
+const epgCurrentTitle  = document.getElementById('epg-current-title');
+const epgCurrentTime   = document.getElementById('epg-current-time');
+const epgProgress      = document.getElementById('epg-progress');
+const epgNextWrap      = document.getElementById('epg-next-wrap');
+const epgNextTitle     = document.getElementById('epg-next-title');
 
 // ── Init ───────────────────────────────────────────────────────────────────────
 async function init() {
@@ -142,14 +150,13 @@ function playChannel(ch) {
     nowPlayingLogo.classList.add('hidden');
   }
 
+  clearEpg();
+  loadEpg(ch.id);
+
   destroyHls();
 
   if (Hls.isSupported()) {
-    hlsInstance = new Hls({
-      xhrSetup: (xhr) => {
-        // No extra headers needed; the backend handles auth
-      },
-    });
+    hlsInstance = new Hls();
 
     hlsInstance.loadSource(streamUrl);
     hlsInstance.attachMedia(videoEl);
@@ -161,7 +168,6 @@ function playChannel(ch) {
 
     hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
       if (data.fatal) {
-        // Try native playback on fatal HLS error (might be a direct stream)
         destroyHls();
         tryNativePlayback(streamUrl);
       }
@@ -196,6 +202,84 @@ function destroyHls() {
   }
   videoEl.removeAttribute('src');
   videoEl.load();
+}
+
+// ── EPG ────────────────────────────────────────────────────────────────────────
+
+async function loadEpg(channelId) {
+  try {
+    const res = await fetch(`/api/epg/${channelId}`);
+    if (!res.ok) return;
+    const { current, next } = await res.json();
+    displayEpg(current, next, channelId);
+  } catch {
+    // EPG is optional — silently ignore fetch errors
+  }
+}
+
+function displayEpg(current, next, channelId) {
+  clearEpgTimers();
+
+  if (!current && !next) {
+    epgBar.style.display = 'none';
+    return;
+  }
+
+  epgBar.style.display = 'flex';
+
+  if (current) {
+    const start = new Date(current.start_time);
+    const end   = new Date(current.end_time);
+
+    epgCurrentTitle.textContent = current.title;
+    epgCurrentTime.textContent  = `${fmtTime(start)} – ${fmtTime(end)}`;
+
+    // Progress bar (updated every 30 s)
+    const updateProgress = () => {
+      const now      = Date.now();
+      const total    = end - start;
+      const elapsed  = Math.max(0, now - start);
+      const pct      = Math.min(100, (elapsed / total) * 100);
+      epgProgress.style.width = pct + '%';
+    };
+    updateProgress();
+    epgTimer = setInterval(updateProgress, 30_000);
+
+    // Refresh EPG when current programme ends
+    const msUntilEnd = end - Date.now();
+    if (msUntilEnd > 0) {
+      epgRefreshTimer = setTimeout(() => loadEpg(channelId), msUntilEnd + 5_000);
+    }
+  } else {
+    epgCurrentTitle.textContent = '';
+    epgCurrentTime.textContent  = '';
+    epgProgress.style.width     = '0%';
+  }
+
+  if (next) {
+    epgNextTitle.textContent = next.title;
+    epgNextWrap.style.display = 'flex';
+  } else {
+    epgNextWrap.style.display = 'none';
+  }
+}
+
+function clearEpg() {
+  clearEpgTimers();
+  epgBar.style.display = 'none';
+  epgCurrentTitle.textContent = '';
+  epgCurrentTime.textContent  = '';
+  epgProgress.style.width     = '0%';
+  epgNextWrap.style.display   = 'none';
+}
+
+function clearEpgTimers() {
+  if (epgTimer)        { clearInterval(epgTimer);  epgTimer = null; }
+  if (epgRefreshTimer) { clearTimeout(epgRefreshTimer); epgRefreshTimer = null; }
+}
+
+function fmtTime(date) {
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 // ── Video events ───────────────────────────────────────────────────────────────

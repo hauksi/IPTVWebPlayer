@@ -11,6 +11,7 @@ const { initDb } = require('./src/db');
 const adminRoutes = require('./src/routes/admin');
 const channelsRoutes = require('./src/routes/channels');
 const { streamRouter, proxyRouter } = require('./src/routes/stream');
+const epgRoutes = require('./src/routes/epg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -34,6 +35,7 @@ app.use('/api/channels', channelsRoutes);
 
 app.use('/api/stream', streamRouter);
 app.use('/api/proxy', proxyRouter);
+app.use('/api/epg', epgRoutes);
 
 // ── Catch-all: serve the SPA ───────────────────────────────────────────────────
 app.get('*', (req, res) => {

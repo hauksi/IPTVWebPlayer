@@ -44,6 +44,7 @@ function showApp() {
   adminApp.classList.remove('hidden');
   loadSources();
   loadAdminChannels();
+  loadEpgSources();
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────────
@@ -415,6 +416,106 @@ async function bulkToggleGroup(enabled) {
   }
 }
 
+// ── EPG Sources ────────────────────────────────────────────────────────────────
+let allEpgSources = [];
+
+async function loadEpgSources() {
+  try {
+    allEpgSources = await api('/admin/epg/sources');
+    renderEpgSources();
+  } catch (err) {
+    toast('error', 'Failed to load EPG sources: ' + err.message);
+  }
+}
+
+function renderEpgSources() {
+  const list = document.getElementById('epg-sources-list');
+  if (!list) return;
+
+  if (allEpgSources.length === 0) {
+    list.innerHTML = '<div style="color:var(--text-faint); padding:8px;">No EPG sources yet. Add one above.</div>';
+    return;
+  }
+
+  list.innerHTML = allEpgSources.map((s) => `
+    <div class="source-card">
+      <div class="source-card-header">
+        <div>
+          <div class="source-card-title">${esc(s.name)}</div>
+          <div class="source-card-url">${esc(s.url)}</div>
+        </div>
+        <div class="source-card-actions">
+          <button class="btn btn-secondary btn-sm" onclick="syncEpgSource(${s.id}, this)">↻ Sync</button>
+          <button class="btn btn-danger btn-sm" onclick="confirmDeleteEpgSource(${s.id}, '${esc(s.name)}')">Delete</button>
+        </div>
+      </div>
+      <div class="source-card-meta">
+        <span class="badge badge-blue">${(s.programme_count || 0).toLocaleString()} programmes</span>
+        &nbsp;
+        ${s.last_synced ? `Last synced: ${formatDate(s.last_synced)}` : 'Never synced'}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function syncEpgSource(id, btn) {
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Syncing…';
+  try {
+    const data = await api(`/admin/epg/sources/${id}/sync`, { method: 'POST' });
+    toast('success', `Synced ${(data.count || 0).toLocaleString()} programmes`);
+    await loadEpgSources();
+  } catch (err) {
+    toast('error', 'EPG sync failed: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+}
+
+function confirmDeleteEpgSource(id, name) {
+  showConfirm(
+    'Delete EPG Source',
+    `Delete "${name}" and all its programme data? This cannot be undone.`,
+    async () => {
+      try {
+        await api(`/admin/epg/sources/${id}`, { method: 'DELETE' });
+        toast('success', 'EPG source deleted');
+        await loadEpgSources();
+      } catch (err) {
+        toast('error', 'Delete failed: ' + err.message);
+      }
+    }
+  );
+}
+
+// Add EPG source form
+document.getElementById('add-epg-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = document.getElementById('epg-source-name').value.trim();
+  const url  = document.getElementById('epg-source-url').value.trim();
+  const btn  = e.target.querySelector('button[type=submit]');
+
+  btn.disabled = true;
+  btn.textContent = 'Adding…';
+
+  try {
+    const source = await api('/admin/epg/sources', {
+      method: 'POST',
+      body: JSON.stringify({ name, url }),
+    });
+    toast('info', 'EPG source added — syncing…');
+    e.target.reset();
+    await syncEpgSource(source.id, { disabled: false, textContent: '' });
+  } catch (err) {
+    toast('error', err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Add & Sync';
+  }
+});
+
 // Filter events
 document.getElementById('ch-search').addEventListener('input', applyChannelFilters);
 document.getElementById('ch-source-filter').addEventListener('change', updateGroupFilter);
@@ -520,8 +621,10 @@ function formatDate(ts) {
 }
 
 // ── Expose globals needed by inline onclick handlers ───────────────────────────
-window.syncSource           = syncSource;
-window.confirmDeleteSource  = confirmDeleteSource;
+window.syncSource            = syncSource;
+window.confirmDeleteSource   = confirmDeleteSource;
+window.syncEpgSource         = syncEpgSource;
+window.confirmDeleteEpgSource = confirmDeleteEpgSource;
 
 // ── Start ──────────────────────────────────────────────────────────────────────
 boot();

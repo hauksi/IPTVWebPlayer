@@ -11,6 +11,7 @@ const http = require('http');
 const { requireAuth, signToken } = require('../middleware/auth');
 const db = require('../db');
 const { parseM3u } = require('../m3uParser');
+const { parseXmltv } = require('../xmltvParser');
 
 const router = express.Router();
 
@@ -202,6 +203,44 @@ router.put('/channels/bulk/all', requireAuth, (req, res) => {
   }
   db.setAllChannelsEnabled(sourceId, enabled);
   res.json({ message: 'All channels updated' });
+});
+
+// ── EPG Sources ────────────────────────────────────────────────────────────────
+
+router.get('/epg/sources', requireAuth, (_req, res) => {
+  res.json(db.getEpgSources());
+});
+
+router.post('/epg/sources', requireAuth, async (req, res) => {
+  const { name, url } = req.body;
+  if (!name || !url) return res.status(400).json({ error: 'name and url are required' });
+  try { new URL(url); } catch { return res.status(400).json({ error: 'Invalid URL format' }); }
+
+  const id = db.createEpgSource(name, url);
+  res.status(201).json(db.getEpgSource(id));
+});
+
+router.delete('/epg/sources/:id', requireAuth, (req, res) => {
+  const source = db.getEpgSource(req.params.id);
+  if (!source) return res.status(404).json({ error: 'EPG source not found' });
+  db.deleteEpgSource(req.params.id);
+  res.json({ message: 'EPG source deleted' });
+});
+
+router.post('/epg/sources/:id/sync', requireAuth, async (req, res) => {
+  const source = db.getEpgSource(req.params.id);
+  if (!source) return res.status(404).json({ error: 'EPG source not found' });
+
+  try {
+    const content = await fetchText(source.url);
+    const { programmes } = parseXmltv(content);
+    db.replaceProgrammes(source.id, programmes);
+    db.updateEpgSourceSynced(source.id, programmes.length);
+    res.json({ message: `Synced ${programmes.length} programmes`, count: programmes.length });
+  } catch (err) {
+    console.error('EPG sync error:', err.message);
+    res.status(500).json({ error: `Failed to sync EPG: ${err.message}` });
+  }
 });
 
 // ── Helpers ────────────────────────────────────────────────────────────────────

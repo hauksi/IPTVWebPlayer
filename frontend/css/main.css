@@ -421,7 +421,7 @@ input::placeholder { color: var(--text-faint); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .player-bar {
-  height: 64px;
+  min-height: 64px;
   background: var(--surface);
   border-top: 1px solid var(--border);
   display: flex;
@@ -429,6 +429,7 @@ input::placeholder { color: var(--text-faint); }
   gap: 12px;
   padding: 0 20px;
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .now-playing-logo {
@@ -439,9 +440,72 @@ input::placeholder { color: var(--text-faint); }
   background: var(--surface2);
 }
 
-.now-playing-info { flex: 1; min-width: 0; }
+.now-playing-info { min-width: 0; }
 .now-playing-name  { font-weight: 600; font-size: 15px; }
 .now-playing-group { font-size: 12px; color: var(--text-muted); }
+
+/* ── EPG bar ─────────────────────────────────────────────────────────────────── */
+.epg-bar {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-left: 1px solid var(--border);
+  padding-left: 16px;
+  margin-left: 4px;
+}
+
+.epg-current, .epg-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.epg-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: var(--accent-glow);
+  padding: 1px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.epg-next .epg-label { color: var(--text-faint); background: var(--surface3); }
+
+.epg-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.epg-time {
+  color: var(--text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.epg-progress-wrap { width: 100%; }
+.epg-progress-track {
+  height: 3px;
+  background: var(--surface3);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.epg-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 10s linear;
+}
 
 /* ════════════════════════════════════════════════════════════════════════════
    ADMIN PAGE

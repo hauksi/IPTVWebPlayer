@@ -55,6 +55,29 @@ function initDb() {
       password_hash TEXT NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS epg_sources (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      programme_count INTEGER DEFAULT 0,
+      last_synced TIMESTAMP,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS programmes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      epg_source_id INTEGER REFERENCES epg_sources(id) ON DELETE CASCADE,
+      channel_tvg_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      category TEXT DEFAULT '',
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_programmes_channel_time
+      ON programmes(channel_tvg_id, start_time, end_time);
   `);
 
   // Create default admin user if none exists
@@ -186,6 +209,113 @@ function getGroups(sourceId) {
     .map((r) => r.group_title);
 }
 
+// ── EPG source operations ──────────────────────────────────────────────────────
+
+function getEpgSources() {
+  return getDb().prepare('SELECT * FROM epg_sources ORDER BY created_at DESC').all();
+}
+
+function getEpgSource(id) {
+  return getDb().prepare('SELECT * FROM epg_sources WHERE id = ?').get(id);
+}
+
+function createEpgSource(name, url) {
+  const result = getDb()
+    .prepare('INSERT INTO epg_sources (name, url) VALUES (?, ?)')
+    .run(name, url);
+  return result.lastInsertRowid;
+}
+
+function deleteEpgSource(id) {
+  getDb().prepare('DELETE FROM epg_sources WHERE id = ?').run(id);
+}
+
+function updateEpgSourceSynced(id, programmeCount) {
+  getDb()
+    .prepare('UPDATE epg_sources SET last_synced = CURRENT_TIMESTAMP, programme_count = ? WHERE id = ?')
+    .run(programmeCount, id);
+}
+
+// ── Programme operations ───────────────────────────────────────────────────────
+
+function replaceProgrammes(epgSourceId, programmes) {
+  const database = getDb();
+  const del = database.prepare('DELETE FROM programmes WHERE epg_source_id = ?');
+  const ins = database.prepare(
+    `INSERT INTO programmes (epg_source_id, channel_tvg_id, title, description, category, start_time, end_time)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  const run = database.transaction((rows) => {
+    del.run(epgSourceId);
+    for (const p of rows) {
+      ins.run(epgSourceId, p.channelId, p.title, p.description, p.category, p.startTime, p.endTime);
+    }
+  });
+
+  run(programmes);
+}
+
+/**
+ * Get current and next programme for a channel by tvg_id.
+ * Returns { current, next } where each is a programme row or null.
+ */
+function getProgrammesForChannel(tvgId) {
+  const now = new Date().toISOString();
+  // Fetch the next 2 programmes that haven't ended yet
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM programmes
+       WHERE channel_tvg_id = ?
+         AND end_time > ?
+       ORDER BY start_time ASC
+       LIMIT 2`
+    )
+    .all(tvgId, now);
+
+  const current = rows[0] && rows[0].start_time <= now ? rows[0] : null;
+  const next = current ? rows[1] || null : rows[0] || null;
+  return { current, next };
+}
+
+/**
+ * Get current programme for every enabled channel in one query.
+ * Returns a map of { tvgId → { current, next } }.
+ */
+function getNowPlayingMap() {
+  const now = new Date().toISOString();
+  // Get the upcoming 2 programmes per channel_tvg_id
+  const rows = getDb()
+    .prepare(
+      `SELECT p.*
+       FROM programmes p
+       INNER JOIN (
+         SELECT channel_tvg_id, MIN(start_time) AS min_start
+         FROM programmes
+         WHERE end_time > ?
+         GROUP BY channel_tvg_id
+       ) sub ON p.channel_tvg_id = sub.channel_tvg_id
+           AND p.start_time >= sub.min_start
+       ORDER BY p.channel_tvg_id, p.start_time
+       LIMIT 5000`
+    )
+    .all(now);
+
+  const map = {};
+  for (const row of rows) {
+    if (!map[row.channel_tvg_id]) map[row.channel_tvg_id] = [];
+    if (map[row.channel_tvg_id].length < 2) map[row.channel_tvg_id].push(row);
+  }
+
+  const result = {};
+  for (const [tvgId, arr] of Object.entries(map)) {
+    const current = arr[0] && arr[0].start_time <= now ? arr[0] : null;
+    const next    = current ? arr[1] || null : arr[0] || null;
+    result[tvgId] = { current, next };
+  }
+  return result;
+}
+
 // ── Admin operations ───────────────────────────────────────────────────────────
 
 function getAdminByUsername(username) {
@@ -213,4 +343,13 @@ module.exports = {
   getGroups,
   getAdminByUsername,
   updateAdminPassword,
+  // EPG
+  getEpgSources,
+  getEpgSource,
+  createEpgSource,
+  deleteEpgSource,
+  updateEpgSourceSynced,
+  replaceProgrammes,
+  getProgrammesForChannel,
+  getNowPlayingMap,
 };

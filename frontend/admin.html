@@ -134,11 +134,41 @@
         </div>
       </div>
 
-      <!-- Existing sources -->
+      <!-- Existing M3U sources -->
       <div style="margin-top:28px;">
-        <h2 style="font-size:16px; font-weight:600; margin-bottom:14px;">Your Sources</h2>
+        <h2 style="font-size:16px; font-weight:600; margin-bottom:14px;">Your M3U Sources</h2>
         <div class="sources-grid" id="sources-list">
           <div style="color:var(--text-faint); padding:12px;">Loading…</div>
+        </div>
+      </div>
+
+      <!-- ── EPG / XMLTV Sources ───────────────────────────────────────────── -->
+      <div style="margin-top:40px; padding-top:28px; border-top:1px solid var(--border);">
+        <h2 style="font-size:18px; font-weight:700; margin-bottom:6px;">EPG Sources <span class="badge badge-blue" style="font-size:11px; vertical-align:middle;">XMLTV</span></h2>
+        <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">
+          Add an XMLTV URL to load programme schedule data. The EPG is matched to channels via their <code style="background:var(--surface3);padding:1px 5px;border-radius:4px;">tvg-id</code>.
+        </p>
+
+        <div class="card" style="max-width:520px;">
+          <h3 style="margin-bottom:16px; font-size:15px;">Add EPG Source</h3>
+          <form id="add-epg-form" class="flex flex-col gap-1">
+            <div class="form-group">
+              <label>Source name</label>
+              <input id="epg-source-name" type="text" placeholder="My Provider EPG" required>
+            </div>
+            <div class="form-group mt-1">
+              <label>XMLTV URL</label>
+              <input id="epg-source-url" type="url"
+                placeholder="http://provider:8080/xmltv.php?username=…&password=…" required>
+            </div>
+            <button type="submit" class="btn btn-primary mt-2">Add &amp; Sync</button>
+          </form>
+        </div>
+
+        <div style="margin-top:20px;">
+          <div class="sources-grid" id="epg-sources-list">
+            <div style="color:var(--text-faint); padding:12px;">Loading…</div>
+          </div>
         </div>
       </div>
     </section>
