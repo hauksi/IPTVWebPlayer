@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IPTV Admin</title>
+  <link rel="stylesheet" href="/css/main.css">
+</head>
+<body>
+
+<!-- ── Login screen ─────────────────────────────────────────────────────────── -->
+<div class="login-screen" id="login-screen">
+  <div class="login-card">
+    <h1>Admin Panel</h1>
+    <p>Sign in to manage your IPTV channels</p>
+    <form class="login-form" id="login-form" autocomplete="off">
+      <div class="form-group">
+        <label>Username</label>
+        <input id="login-username" type="text" placeholder="admin" autocomplete="username" required>
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input id="login-password" type="password" placeholder="••••••••" autocomplete="current-password" required>
+      </div>
+      <div id="login-error" class="login-error hidden"></div>
+      <button type="submit" class="btn btn-primary w-full" id="login-btn">Sign in</button>
+    </form>
+  </div>
+</div>
+
+<!-- ── Admin layout ──────────────────────────────────────────────────────────── -->
+<div class="admin-layout hidden" id="admin-app">
+
+  <!-- Sidebar nav -->
+  <nav class="admin-nav">
+    <div class="admin-nav-brand">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="2" y="7" width="20" height="15" rx="2"/>
+        <polyline points="17 2 12 7 7 2"/>
+      </svg>
+      IPTV <span>Admin</span>
+    </div>
+
+    <div class="admin-nav-items">
+      <div class="nav-item active" data-section="sources">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+        </svg>
+        Sources
+      </div>
+      <div class="nav-item" data-section="channels">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="3" width="20" height="14" rx="2"/>
+          <line x1="8" y1="21" x2="16" y2="21"/>
+          <line x1="12" y1="17" x2="12" y2="21"/>
+        </svg>
+        Channels
+      </div>
+      <div class="nav-item" data-section="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/>
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2"/>
+        </svg>
+        Settings
+      </div>
+    </div>
+
+    <div class="admin-nav-footer">
+      <a href="/" class="nav-item" style="text-decoration:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+          <polyline points="9 22 9 12 15 12 15 22"/>
+        </svg>
+        Open Player
+      </a>
+      <div class="nav-item" id="logout-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+          <polyline points="16 17 21 12 16 7"/>
+          <line x1="21" y1="12" x2="9" y2="12"/>
+        </svg>
+        Logout
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main content -->
+  <main class="admin-content">
+
+    <!-- ── Sources section ─────────────────────────────────────────────────── -->
+    <section class="admin-section active" id="section-sources">
+      <div class="section-header">
+        <div>
+          <h1>Sources</h1>
+          <p>Manage M3U playlists — add by URL or upload a file</p>
+        </div>
+      </div>
+
+      <!-- Add source cards -->
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+
+        <!-- URL source -->
+        <div class="card">
+          <h3 style="margin-bottom:16px; font-size:15px;">Add from URL</h3>
+          <form id="add-url-form" class="flex flex-col gap-1">
+            <div class="form-group">
+              <label>Source name</label>
+              <input id="url-source-name" type="text" placeholder="My IPTV Provider" required>
+            </div>
+            <div class="form-group mt-1">
+              <label>M3U URL</label>
+              <input id="url-source-url" type="url" placeholder="http://provider.example/playlist.m3u" required>
+            </div>
+            <button type="submit" class="btn btn-primary mt-2">Add &amp; Sync</button>
+          </form>
+        </div>
+
+        <!-- File source -->
+        <div class="card">
+          <h3 style="margin-bottom:16px; font-size:15px;">Upload M3U File</h3>
+          <form id="add-file-form" class="flex flex-col gap-1">
+            <div class="form-group">
+              <label>Source name</label>
+              <input id="file-source-name" type="text" placeholder="My Local Playlist" required>
+            </div>
+            <div class="form-group mt-1">
+              <label>M3U file (.m3u / .m3u8)</label>
+              <input id="file-source-file" type="file" accept=".m3u,.m3u8,audio/mpegurl,application/vnd.apple.mpegurl" required
+                style="padding:6px 12px; cursor:pointer;">
+            </div>
+            <button type="submit" class="btn btn-primary mt-2">Upload &amp; Sync</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Existing sources -->
+      <div style="margin-top:28px;">
+        <h2 style="font-size:16px; font-weight:600; margin-bottom:14px;">Your Sources</h2>
+        <div class="sources-grid" id="sources-list">
+          <div style="color:var(--text-faint); padding:12px;">Loading…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Channels section ────────────────────────────────────────────────── -->
+    <section class="admin-section" id="section-channels">
+      <div class="section-header">
+        <div>
+          <h1>Channels</h1>
+          <p>Enable channels to make them visible in the player</p>
+        </div>
+      </div>
+
+      <div class="channels-toolbar">
+        <input id="ch-search" type="text" placeholder="Search channels…" style="max-width:240px;">
+        <select id="ch-source-filter"><option value="">All sources</option></select>
+        <select id="ch-group-filter"><option value="">All groups</option></select>
+        <button class="btn btn-secondary btn-sm" id="ch-enable-all-btn">Enable all in group</button>
+        <button class="btn btn-secondary btn-sm" id="ch-disable-all-btn">Disable all in group</button>
+        <span class="text-muted text-sm" id="ch-count"></span>
+      </div>
+
+      <div class="table-wrap">
+        <table id="channels-table">
+          <thead>
+            <tr>
+              <th style="width:36px"></th>
+              <th>Channel</th>
+              <th>Group</th>
+              <th>Source</th>
+              <th style="width:80px; text-align:center;">Enabled</th>
+            </tr>
+          </thead>
+          <tbody id="channels-tbody">
+            <tr><td colspan="5" style="padding:32px; text-align:center; color:var(--text-faint);">Loading channels…</td></tr>
+          </tbody>
+        </table>
+        <div class="pagination" id="channels-pagination"></div>
+      </div>
+    </section>
+
+    <!-- ── Settings section ────────────────────────────────────────────────── -->
+    <section class="admin-section" id="section-settings">
+      <div class="section-header">
+        <div>
+          <h1>Settings</h1>
+          <p>Manage your admin account</p>
+        </div>
+      </div>
+
+      <div class="card" style="max-width:440px;">
+        <h3 style="font-size:15px; font-weight:600; margin-bottom:20px;">Change Password</h3>
+        <form id="change-pw-form" class="flex flex-col gap-2">
+          <div class="form-group">
+            <label>Current password</label>
+            <input id="pw-current" type="password" placeholder="••••••••" required>
+          </div>
+          <div class="form-group">
+            <label>New password</label>
+            <input id="pw-new" type="password" placeholder="At least 6 characters" required minlength="6">
+          </div>
+          <div class="form-group">
+            <label>Confirm new password</label>
+            <input id="pw-confirm" type="password" placeholder="••••••••" required>
+          </div>
+          <button type="submit" class="btn btn-primary mt-1">Update Password</button>
+        </form>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div id="toast-container"></div>
+
+<!-- Confirm delete modal -->
+<div class="modal-overlay hidden" id="confirm-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="confirm-title">Confirm action</h2>
+      <button class="btn-icon" id="confirm-close">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirm-message" style="color:var(--text-muted);"></p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="confirm-cancel">Cancel</button>
+      <button class="btn btn-danger" id="confirm-ok">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script src="/js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>IPTV Player</title>
+  <link rel="stylesheet" href="/css/main.css">
+  <!-- HLS.js for HLS stream support -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest/dist/hls.min.js"></script>
+</head>
+<body>
+
+<div class="player-layout">
+  <!-- Sidebar: channel list -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="7" width="20" height="15" rx="2"/>
+          <polyline points="17 2 12 7 7 2"/>
+        </svg>
+        IPTV Player
+      </div>
+      <div class="sidebar-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input id="channel-search" type="text" placeholder="Search channels…" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="group-filter">
+      <select id="group-filter">
+        <option value="">All categories</option>
+      </select>
+    </div>
+
+    <div class="channel-list" id="channel-list">
+      <div style="padding:32px 16px; text-align:center; color:var(--text-faint);">
+        <div class="player-spinner" style="margin:0 auto 12px;"></div>
+        Loading channels…
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <a href="/admin">Admin panel</a>
+    </div>
+  </aside>
+
+  <!-- Main player area -->
+  <main class="player-main">
+    <div class="player-wrapper">
+      <video id="video-player" controls playsinline></video>
+
+      <div class="player-overlay" id="player-overlay">
+        <div class="player-placeholder">
+          <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="7" width="20" height="15" rx="2"/>
+            <polyline points="17 2 12 7 7 2"/>
+          </svg>
+          <h2>Select a channel</h2>
+          <p>Pick a channel from the list to start watching</p>
+        </div>
+      </div>
+
+      <div class="player-overlay hidden" id="loading-overlay">
+        <div class="player-spinner"></div>
+      </div>
+    </div>
+
+    <div class="player-bar">
+      <img id="now-playing-logo" class="now-playing-logo hidden" src="" alt="">
+      <div class="now-playing-info">
+        <div id="now-playing-name" class="now-playing-name text-muted">No channel selected</div>
+        <div id="now-playing-group" class="now-playing-group"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="/js/player.js"></script>
+</body>
+</html>

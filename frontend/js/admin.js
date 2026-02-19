@@ -1,0 +1,527 @@
+'use strict';
+
+// ── Auth token ─────────────────────────────────────────────────────────────────
+let authToken = localStorage.getItem('iptv_admin_token') || null;
+
+// ── State ──────────────────────────────────────────────────────────────────────
+let allSources = [];
+let allChannels = [];
+let filteredChannels = [];
+let currentPage = 1;
+const PAGE_SIZE = 50;
+
+// ── Elements ───────────────────────────────────────────────────────────────────
+const loginScreen  = document.getElementById('login-screen');
+const adminApp     = document.getElementById('admin-app');
+const loginForm    = document.getElementById('login-form');
+const loginError   = document.getElementById('login-error');
+const loginBtn     = document.getElementById('login-btn');
+
+// ── Boot ───────────────────────────────────────────────────────────────────────
+async function boot() {
+  if (authToken) {
+    // Verify token is still valid
+    try {
+      await api('/admin/sources');
+      showApp();
+    } catch {
+      authToken = null;
+      localStorage.removeItem('iptv_admin_token');
+      showLogin();
+    }
+  } else {
+    showLogin();
+  }
+}
+
+function showLogin() {
+  loginScreen.classList.remove('hidden');
+  adminApp.classList.add('hidden');
+}
+
+function showApp() {
+  loginScreen.classList.add('hidden');
+  adminApp.classList.remove('hidden');
+  loadSources();
+  loadAdminChannels();
+}
+
+// ── Login ──────────────────────────────────────────────────────────────────────
+loginForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  loginError.classList.add('hidden');
+  loginBtn.disabled = true;
+  loginBtn.textContent = 'Signing in…';
+
+  const username = document.getElementById('login-username').value;
+  const password = document.getElementById('login-password').value;
+
+  try {
+    const data = await api('/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+      noAuth: true,
+    });
+    authToken = data.token;
+    localStorage.setItem('iptv_admin_token', authToken);
+    showApp();
+  } catch (err) {
+    loginError.textContent = err.message || 'Login failed';
+    loginError.classList.remove('hidden');
+  } finally {
+    loginBtn.disabled = false;
+    loginBtn.textContent = 'Sign in';
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', () => {
+  authToken = null;
+  localStorage.removeItem('iptv_admin_token');
+  showLogin();
+});
+
+// ── Navigation ─────────────────────────────────────────────────────────────────
+document.querySelectorAll('.nav-item[data-section]').forEach((item) => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach((i) => i.classList.remove('active'));
+    document.querySelectorAll('.admin-section').forEach((s) => s.classList.remove('active'));
+    item.classList.add('active');
+    document.getElementById('section-' + item.dataset.section).classList.add('active');
+  });
+});
+
+// ── Sources ────────────────────────────────────────────────────────────────────
+async function loadSources() {
+  try {
+    allSources = await api('/admin/sources');
+    renderSources();
+    populateSourceFilter();
+  } catch (err) {
+    toast('error', 'Failed to load sources: ' + err.message);
+  }
+}
+
+function renderSources() {
+  const list = document.getElementById('sources-list');
+  if (allSources.length === 0) {
+    list.innerHTML = '<div style="color:var(--text-faint); padding:8px;">No sources yet. Add one above.</div>';
+    return;
+  }
+
+  list.innerHTML = allSources.map((s) => `
+    <div class="source-card">
+      <div class="source-card-header">
+        <div>
+          <div class="source-card-title">${esc(s.name)}</div>
+          <div class="source-card-url">${esc(s.type === 'url' ? s.url : 'Uploaded file')}</div>
+        </div>
+        <div class="source-card-actions">
+          <button class="btn btn-secondary btn-sm" onclick="syncSource(${s.id}, this)">↻ Sync</button>
+          <button class="btn btn-danger btn-sm" onclick="confirmDeleteSource(${s.id}, '${esc(s.name)}')">Delete</button>
+        </div>
+      </div>
+      <div class="source-card-meta">
+        <span class="badge badge-blue">${s.channel_count || 0} channels</span>
+        &nbsp;
+        ${s.last_synced ? `Last synced: ${formatDate(s.last_synced)}` : 'Never synced'}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function syncSource(id, btn) {
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Syncing…';
+  try {
+    const data = await api(`/admin/sources/${id}/sync`, { method: 'POST' });
+    toast('success', `Synced ${data.count} channels`);
+    await loadSources();
+    await loadAdminChannels();
+  } catch (err) {
+    toast('error', 'Sync failed: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
+}
+
+function confirmDeleteSource(id, name) {
+  showConfirm(
+    'Delete Source',
+    `Delete "${name}" and all its channels? This cannot be undone.`,
+    async () => {
+      try {
+        await api(`/admin/sources/${id}`, { method: 'DELETE' });
+        toast('success', 'Source deleted');
+        await loadSources();
+        await loadAdminChannels();
+      } catch (err) {
+        toast('error', 'Delete failed: ' + err.message);
+      }
+    }
+  );
+}
+
+// Add URL source
+document.getElementById('add-url-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = document.getElementById('url-source-name').value.trim();
+  const url  = document.getElementById('url-source-url').value.trim();
+  const btn  = e.target.querySelector('button[type=submit]');
+
+  btn.disabled = true;
+  btn.textContent = 'Adding…';
+
+  try {
+    const source = await api('/admin/sources/url', {
+      method: 'POST',
+      body: JSON.stringify({ name, url }),
+    });
+    toast('info', 'Source added — syncing…');
+    e.target.reset();
+    await syncSource(source.id, { disabled: false, textContent: '' });
+  } catch (err) {
+    toast('error', err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Add & Sync';
+  }
+});
+
+// Upload file source
+document.getElementById('add-file-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = document.getElementById('file-source-name').value.trim();
+  const file = document.getElementById('file-source-file').files[0];
+  const btn  = e.target.querySelector('button[type=submit]');
+
+  if (!file) return toast('error', 'Please select a file');
+
+  btn.disabled = true;
+  btn.textContent = 'Uploading…';
+
+  try {
+    const formData = new FormData();
+    formData.append('name', name);
+    formData.append('file', file);
+
+    const source = await apiFetch('/api/admin/sources/file', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+      body: formData,
+    });
+    toast('info', 'File uploaded — syncing…');
+    e.target.reset();
+    await syncSource(source.id, { disabled: false, textContent: '' });
+  } catch (err) {
+    toast('error', err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Upload & Sync';
+  }
+});
+
+// ── Channels ───────────────────────────────────────────────────────────────────
+async function loadAdminChannels() {
+  try {
+    allChannels = await api('/admin/channels');
+    filteredChannels = [...allChannels];
+    currentPage = 1;
+    renderChannelsTable();
+  } catch (err) {
+    toast('error', 'Failed to load channels: ' + err.message);
+  }
+}
+
+function populateSourceFilter() {
+  const sel = document.getElementById('ch-source-filter');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">All sources</option>';
+  allSources.forEach((s) => {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = s.name;
+    sel.appendChild(opt);
+  });
+  sel.value = current;
+  updateGroupFilter();
+}
+
+function updateGroupFilter() {
+  const sourceId = document.getElementById('ch-source-filter').value;
+  const sel = document.getElementById('ch-group-filter');
+  const current = sel.value;
+
+  let src = allChannels;
+  if (sourceId) src = src.filter((c) => String(c.source_id) === sourceId);
+  const groups = [...new Set(src.map((c) => c.group_title).filter(Boolean))].sort();
+
+  sel.innerHTML = '<option value="">All groups</option>';
+  groups.forEach((g) => {
+    const opt = document.createElement('option');
+    opt.value = g;
+    opt.textContent = g;
+    sel.appendChild(opt);
+  });
+  if (groups.includes(current)) sel.value = current;
+
+  applyChannelFilters();
+}
+
+function applyChannelFilters() {
+  const query    = document.getElementById('ch-search').value.trim().toLowerCase();
+  const sourceId = document.getElementById('ch-source-filter').value;
+  const group    = document.getElementById('ch-group-filter').value;
+
+  filteredChannels = allChannels.filter((c) => {
+    if (sourceId && String(c.source_id) !== sourceId) return false;
+    if (group && c.group_title !== group) return false;
+    if (query && !c.name.toLowerCase().includes(query)) return false;
+    return true;
+  });
+
+  currentPage = 1;
+  renderChannelsTable();
+}
+
+function renderChannelsTable() {
+  const tbody  = document.getElementById('channels-tbody');
+  const countEl = document.getElementById('ch-count');
+
+  const total = filteredChannels.length;
+  const totalEnabled = filteredChannels.filter((c) => c.enabled).length;
+  countEl.textContent = `${totalEnabled} / ${total} enabled`;
+
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const page  = filteredChannels.slice(start, start + PAGE_SIZE);
+
+  if (page.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="padding:32px; text-align:center; color:var(--text-faint);">No channels found</td></tr>';
+  } else {
+    tbody.innerHTML = page.map((ch) => channelRowHtml(ch)).join('');
+
+    // Bind toggle events
+    tbody.querySelectorAll('.ch-toggle').forEach((toggle) => {
+      toggle.addEventListener('change', async (e) => {
+        const id = toggle.dataset.id;
+        const enabled = e.target.checked;
+        try {
+          await api(`/admin/channels/${id}/enabled`, {
+            method: 'PUT',
+            body: JSON.stringify({ enabled }),
+          });
+          // Update in-memory state
+          const ch = allChannels.find((c) => String(c.id) === id);
+          if (ch) ch.enabled = enabled ? 1 : 0;
+          const fCh = filteredChannels.find((c) => String(c.id) === id);
+          if (fCh) fCh.enabled = enabled ? 1 : 0;
+          // Update count
+          const totalEn = filteredChannels.filter((c) => c.enabled).length;
+          countEl.textContent = `${totalEn} / ${filteredChannels.length} enabled`;
+        } catch (err) {
+          toggle.checked = !enabled; // revert
+          toast('error', 'Failed to update: ' + err.message);
+        }
+      });
+    });
+  }
+
+  renderPagination(total);
+}
+
+function channelRowHtml(ch) {
+  const logo = ch.logo
+    ? `<img class="ch-logo" src="${esc(ch.logo)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
+    : '';
+  const initial = ch.name.charAt(0).toUpperCase();
+  const placeholderStyle = ch.logo ? 'style="display:none"' : '';
+
+  return `
+    <tr>
+      <td>
+        ${logo}
+        <div class="ch-logo-placeholder" ${placeholderStyle}>${esc(initial)}</div>
+      </td>
+      <td>
+        <div style="font-weight:500;">${esc(ch.name)}</div>
+        ${ch.tvg_name && ch.tvg_name !== ch.name ? `<div class="text-sm text-faint">${esc(ch.tvg_name)}</div>` : ''}
+      </td>
+      <td><span class="badge badge-gray">${esc(ch.group_title || '—')}</span></td>
+      <td class="text-muted text-sm">${esc(getSourceName(ch.source_id))}</td>
+      <td style="text-align:center;">
+        <label class="toggle">
+          <input type="checkbox" class="ch-toggle" data-id="${ch.id}" ${ch.enabled ? 'checked' : ''}>
+          <span class="toggle-slider"></span>
+        </label>
+      </td>
+    </tr>`;
+}
+
+function renderPagination(total) {
+  const pag = document.getElementById('channels-pagination');
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+  if (totalPages <= 1) { pag.innerHTML = ''; return; }
+
+  const start = (currentPage - 1) * PAGE_SIZE + 1;
+  const end   = Math.min(currentPage * PAGE_SIZE, total);
+
+  let btns = '';
+  const maxBtns = 7;
+  let startPage = Math.max(1, currentPage - 3);
+  let endPage   = Math.min(totalPages, startPage + maxBtns - 1);
+  if (endPage - startPage < maxBtns - 1) startPage = Math.max(1, endPage - maxBtns + 1);
+
+  for (let i = startPage; i <= endPage; i++) {
+    btns += `<button class="${i === currentPage ? 'active' : ''}" onclick="goToPage(${i})">${i}</button>`;
+  }
+
+  pag.innerHTML = `
+    <span>${start}–${end} of ${total}</span>
+    <div class="pagination-btns">
+      <button ${currentPage === 1 ? 'disabled' : ''} onclick="goToPage(${currentPage - 1})">‹</button>
+      ${btns}
+      <button ${currentPage === totalPages ? 'disabled' : ''} onclick="goToPage(${currentPage + 1})">›</button>
+    </div>`;
+}
+
+window.goToPage = (page) => {
+  currentPage = page;
+  renderChannelsTable();
+};
+
+// Bulk actions
+document.getElementById('ch-enable-all-btn').addEventListener('click', () => bulkToggleGroup(true));
+document.getElementById('ch-disable-all-btn').addEventListener('click', () => bulkToggleGroup(false));
+
+async function bulkToggleGroup(enabled) {
+  const sourceId = document.getElementById('ch-source-filter').value;
+  const group    = document.getElementById('ch-group-filter').value;
+
+  if (!sourceId || !group) {
+    toast('error', 'Select a specific source and group first');
+    return;
+  }
+
+  try {
+    await api('/admin/channels/bulk/group', {
+      method: 'PUT',
+      body: JSON.stringify({ sourceId: Number(sourceId), group, enabled }),
+    });
+    toast('success', `${enabled ? 'Enabled' : 'Disabled'} all channels in "${group}"`);
+    await loadAdminChannels();
+  } catch (err) {
+    toast('error', err.message);
+  }
+}
+
+// Filter events
+document.getElementById('ch-search').addEventListener('input', applyChannelFilters);
+document.getElementById('ch-source-filter').addEventListener('change', updateGroupFilter);
+document.getElementById('ch-group-filter').addEventListener('change', applyChannelFilters);
+
+// ── Settings ───────────────────────────────────────────────────────────────────
+document.getElementById('change-pw-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const current = document.getElementById('pw-current').value;
+  const newPw   = document.getElementById('pw-new').value;
+  const confirm = document.getElementById('pw-confirm').value;
+
+  if (newPw !== confirm) {
+    return toast('error', 'New passwords do not match');
+  }
+
+  try {
+    await api('/admin/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword: current, newPassword: newPw }),
+    });
+    toast('success', 'Password updated successfully');
+    e.target.reset();
+  } catch (err) {
+    toast('error', err.message);
+  }
+});
+
+// ── Confirm modal ──────────────────────────────────────────────────────────────
+let confirmCallback = null;
+
+function showConfirm(title, message, onConfirm) {
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-message').textContent = message;
+  document.getElementById('confirm-modal').classList.remove('hidden');
+  confirmCallback = onConfirm;
+}
+
+document.getElementById('confirm-ok').addEventListener('click', () => {
+  document.getElementById('confirm-modal').classList.add('hidden');
+  if (confirmCallback) confirmCallback();
+  confirmCallback = null;
+});
+
+['confirm-cancel', 'confirm-close'].forEach((id) => {
+  document.getElementById(id).addEventListener('click', () => {
+    document.getElementById('confirm-modal').classList.add('hidden');
+    confirmCallback = null;
+  });
+});
+
+// ── API helpers ────────────────────────────────────────────────────────────────
+async function api(path, options = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (!options.noAuth && authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+  }
+  return apiFetch('/api' + path, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+}
+
+async function apiFetch(url, options = {}) {
+  const res = await fetch(url, options);
+  let data;
+  try { data = await res.json(); } catch { data = {}; }
+
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+// ── Toast ──────────────────────────────────────────────────────────────────────
+function toast(type, message, duration = 5000) {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), duration);
+}
+
+// ── Utilities ──────────────────────────────────────────────────────────────────
+function esc(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getSourceName(sourceId) {
+  const s = allSources.find((s) => s.id === sourceId);
+  return s ? s.name : '—';
+}
+
+function formatDate(ts) {
+  if (!ts) return 'Never';
+  try {
+    return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ts));
+  } catch {
+    return ts;
+  }
+}
+
+// ── Expose globals needed by inline onclick handlers ───────────────────────────
+window.syncSource           = syncSource;
+window.confirmDeleteSource  = confirmDeleteSource;
+
+// ── Start ──────────────────────────────────────────────────────────────────────
+boot();

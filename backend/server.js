@@ -1,0 +1,52 @@
+'use strict';
+
+require('dotenv').config();
+
+const express = require('express');
+const cors = require('cors');
+const morgan = require('morgan');
+const path = require('path');
+
+const { initDb } = require('./src/db');
+const adminRoutes = require('./src/routes/admin');
+const channelsRoutes = require('./src/routes/channels');
+const { streamRouter, proxyRouter } = require('./src/routes/stream');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// ── Init ───────────────────────────────────────────────────────────────────────
+initDb();
+
+// ── Middleware ─────────────────────────────────────────────────────────────────
+app.use(cors());
+app.use(morgan('dev'));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// ── Static files (frontend) ────────────────────────────────────────────────────
+const FRONTEND_DIR = path.join(__dirname, '../frontend');
+app.use(express.static(FRONTEND_DIR));
+
+// ── API Routes ─────────────────────────────────────────────────────────────────
+app.use('/api/admin', adminRoutes);
+app.use('/api/channels', channelsRoutes);
+
+app.use('/api/stream', streamRouter);
+app.use('/api/proxy', proxyRouter);
+
+// ── Catch-all: serve the SPA ───────────────────────────────────────────────────
+app.get('*', (req, res) => {
+  // Admin path
+  if (req.path.startsWith('/admin')) {
+    return res.sendFile(path.join(FRONTEND_DIR, 'admin.html'));
+  }
+  res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
+});
+
+// ── Start ──────────────────────────────────────────────────────────────────────
+app.listen(PORT, () => {
+  console.log(`\nIPTV Web Player running on http://localhost:${PORT}`);
+  console.log(`Player:      http://localhost:${PORT}/`);
+  console.log(`Admin panel: http://localhost:${PORT}/admin\n`);
+});

@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Runtime data (SQLite DB and uploaded M3U files — keep these on the host, not in git)
+data/
+uploads/
+
+# Environment — never commit real secrets
+backend/.env
+
+# macOS
+.DS_Store
+
+# Editor
+.idea/
+.vscode/
+*.swp
+
+# Logs
+*.log
+npm-debug.log*
+
+# Claude Code project settings
+.claude/
+
+# M3U playlist files may contain provider credentials — don't commit them
+*.m3u
+*.m3u8

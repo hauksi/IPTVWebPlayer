@@ -1,0 +1,24 @@
+services:
+  iptv:
+    image: hauksi/iptv-web-player:latest
+    # To build locally instead of pulling: uncomment the next two lines
+    # build:
+    #   context: .
+    container_name: iptv-web-player
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      # Change these secrets before running in production!
+      JWT_SECRET: ${JWT_SECRET:-change-me-jwt-secret}
+      PROXY_SECRET: ${PROXY_SECRET:-change-me-proxy-secret}
+      ADMIN_TOKEN_EXPIRY: ${ADMIN_TOKEN_EXPIRY:-24h}
+    volumes:
+      # Persist SQLite database and uploaded M3U files
+      - iptv_data:/app/data
+      - iptv_uploads:/app/uploads
+
+volumes:
+  iptv_data:
+  iptv_uploads:
