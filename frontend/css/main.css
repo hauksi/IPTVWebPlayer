@@ -866,6 +866,19 @@ tbody td { padding: 9px 12px; vertical-align: middle; }
 .login-form input { width: 100%; padding: 10px 12px; font-size: 13px; }
 .login-error { color: var(--red); font-size: 12px; text-align: center; letter-spacing: 0.05em; }
 
+/* ── Button loading spinner ─────────────────────────────────────────────────── */
+.btn-spinner {
+  display: inline-block;
+  width: 11px; height: 11px;
+  border: 1.5px solid currentColor;
+  border-top-color: transparent;
+  animation: spin 0.5s linear infinite;
+  vertical-align: middle;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+button.is-loading { pointer-events: none; opacity: 0.7; }
+
 /* ════════════════════════════════════════════════════════════════════════════
    FAVORITES
    ════════════════════════════════════════════════════════════════════════════ */

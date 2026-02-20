@@ -131,9 +131,7 @@ function renderSources() {
 }
 
 async function syncSource(id, btn) {
-  const original = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Syncing…';
+  setBtnLoading(btn, true, 'SYNCING…');
   try {
     const data = await api(`/admin/sources/${id}/sync`, { method: 'POST' });
     toast('success', `Synced ${data.count} channels`);
@@ -142,8 +140,7 @@ async function syncSource(id, btn) {
   } catch (err) {
     toast('error', 'Sync failed: ' + err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = original;
+    setBtnLoading(btn, false, '↻ Sync');
   }
 }
 
@@ -171,8 +168,7 @@ document.getElementById('add-url-form').addEventListener('submit', async (e) => 
   const url  = document.getElementById('url-source-url').value.trim();
   const btn  = e.target.querySelector('button[type=submit]');
 
-  btn.disabled = true;
-  btn.textContent = 'Adding…';
+  setBtnLoading(btn, true, 'ADDING…');
 
   try {
     const source = await api('/admin/sources/url', {
@@ -181,12 +177,11 @@ document.getElementById('add-url-form').addEventListener('submit', async (e) => 
     });
     toast('info', 'Source added — syncing…');
     e.target.reset();
-    await syncSource(source.id, { disabled: false, textContent: '' });
+    await syncSource(source.id, { disabled: false, classList: null });
   } catch (err) {
     toast('error', err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Add & Sync';
+    setBtnLoading(btn, false, 'Add &amp; Sync');
   }
 });
 
@@ -199,8 +194,7 @@ document.getElementById('add-file-form').addEventListener('submit', async (e) =>
 
   if (!file) return toast('error', 'Please select a file');
 
-  btn.disabled = true;
-  btn.textContent = 'Uploading…';
+  setBtnLoading(btn, true, 'UPLOADING…');
 
   try {
     const formData = new FormData();
@@ -214,12 +208,11 @@ document.getElementById('add-file-form').addEventListener('submit', async (e) =>
     });
     toast('info', 'File uploaded — syncing…');
     e.target.reset();
-    await syncSource(source.id, { disabled: false, textContent: '' });
+    await syncSource(source.id, { disabled: false, classList: null });
   } catch (err) {
     toast('error', err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Upload & Sync';
+    setBtnLoading(btn, false, 'Upload &amp; Sync');
   }
 });
 
@@ -459,9 +452,7 @@ function renderEpgSources() {
 }
 
 async function syncEpgSource(id, btn) {
-  const original = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Syncing…';
+  setBtnLoading(btn, true, 'SYNCING…');
   try {
     const data = await api(`/admin/epg/sources/${id}/sync`, { method: 'POST' });
     toast('success', `Synced ${(data.count || 0).toLocaleString()} programmes`);
@@ -469,8 +460,7 @@ async function syncEpgSource(id, btn) {
   } catch (err) {
     toast('error', 'EPG sync failed: ' + err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = original;
+    setBtnLoading(btn, false, '↻ Sync');
   }
 }
 
@@ -497,8 +487,7 @@ document.getElementById('add-epg-form').addEventListener('submit', async (e) => 
   const url  = document.getElementById('epg-source-url').value.trim();
   const btn  = e.target.querySelector('button[type=submit]');
 
-  btn.disabled = true;
-  btn.textContent = 'Adding…';
+  setBtnLoading(btn, true, 'ADDING…');
 
   try {
     const source = await api('/admin/epg/sources', {
@@ -507,12 +496,11 @@ document.getElementById('add-epg-form').addEventListener('submit', async (e) => 
     });
     toast('info', 'EPG source added — syncing…');
     e.target.reset();
-    await syncEpgSource(source.id, { disabled: false, textContent: '' });
+    await syncEpgSource(source.id, { disabled: false, classList: null });
   } catch (err) {
     toast('error', err.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Add & Sync';
+    setBtnLoading(btn, false, 'Add &amp; Sync');
   }
 });
 
@@ -595,6 +583,25 @@ function toast(type, message, duration = 5000) {
   el.textContent = message;
   container.appendChild(el);
   setTimeout(() => el.remove(), duration);
+}
+
+// ── Button loading state ───────────────────────────────────────────────────────
+function setBtnLoading(btn, loading, loadingText) {
+  if (!btn || !btn.classList) {
+    // Fake button object passed from form handlers — just toggle disabled
+    if (btn) btn.disabled = loading;
+    return;
+  }
+  if (loading) {
+    btn._origHTML = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    btn.innerHTML = `<span class="btn-spinner"></span>${loadingText}`;
+  } else {
+    btn.disabled = false;
+    btn.classList.remove('is-loading');
+    btn.innerHTML = btn._origHTML || loadingText;
+  }
 }
 
 // ── Utilities ──────────────────────────────────────────────────────────────────
