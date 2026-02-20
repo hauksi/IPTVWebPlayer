@@ -39,9 +39,11 @@ app.use('/api/epg', epgRoutes);
 
 // ── Catch-all: serve the SPA ───────────────────────────────────────────────────
 app.get('*', (req, res) => {
-  // Admin path
   if (req.path.startsWith('/admin')) {
     return res.sendFile(path.join(FRONTEND_DIR, 'admin.html'));
+  }
+  if (req.path.startsWith('/guide')) {
+    return res.sendFile(path.join(FRONTEND_DIR, 'guide.html'));
   }
   res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
 });

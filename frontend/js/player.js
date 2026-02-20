@@ -18,18 +18,54 @@ const loadingOverlayEl = document.getElementById('loading-overlay');
 const nowPlayingName   = document.getElementById('now-playing-name');
 const nowPlayingGroup  = document.getElementById('now-playing-group');
 const nowPlayingLogo   = document.getElementById('now-playing-logo');
+const liveBadge        = document.getElementById('live-badge');
 const epgBar           = document.getElementById('epg-bar');
 const epgCurrentTitle  = document.getElementById('epg-current-title');
 const epgCurrentTime   = document.getElementById('epg-current-time');
+const epgCurrentCat    = document.getElementById('epg-current-cat');
+const epgCurrentDesc   = document.getElementById('epg-current-desc');
+const epgDescRow       = document.getElementById('epg-desc-row');
 const epgProgress      = document.getElementById('epg-progress');
 const epgNextWrap      = document.getElementById('epg-next-wrap');
 const epgNextTitle     = document.getElementById('epg-next-title');
+const epgNextTime      = document.getElementById('epg-next-time');
 
 // ── Init ───────────────────────────────────────────────────────────────────────
 async function init() {
   await loadChannels();
   channelSearchEl.addEventListener('input', renderChannelList);
   groupFilterEl.addEventListener('change', renderChannelList);
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', onKeyDown);
+}
+
+function onKeyDown(e) {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (videoEl.paused) videoEl.play().catch(() => {});
+    else videoEl.pause();
+  }
+  if (e.key === 'ArrowUp')   { e.preventDefault(); navigateChannel(-1); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); navigateChannel(+1); }
+  if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
+}
+
+function navigateChannel(delta) {
+  const visible = getFilteredChannels();
+  if (visible.length === 0) return;
+  const idx = visible.findIndex((c) => c.id === currentChannelId);
+  const next = visible[(idx + delta + visible.length) % visible.length];
+  playChannel(next);
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    videoEl.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen();
+  }
 }
 
 // ── Fetch channels from API ────────────────────────────────────────────────────
@@ -43,7 +79,7 @@ async function loadChannels() {
   } catch (err) {
     channelListEl.innerHTML = `
       <div style="padding:24px; text-align:center; color:var(--text-muted);">
-        <p>Could not load channels.<br>Is the server running?</p>
+        <p>COULD NOT LOAD CHANNELS.<br>IS THE SERVER RUNNING?</p>
       </div>`;
     toast('error', 'Failed to load channels: ' + err.message);
   }
@@ -51,31 +87,39 @@ async function loadChannels() {
 
 function populateGroupFilter() {
   const groups = [...new Set(allChannels.map((c) => c.group).filter(Boolean))].sort();
-  groupFilterEl.innerHTML = '<option value="">All categories</option>';
+  groupFilterEl.innerHTML = '<option value="">ALL CATEGORIES</option>';
   groups.forEach((g) => {
     const opt = document.createElement('option');
     opt.value = g;
-    opt.textContent = g;
+    opt.textContent = g.toUpperCase();
     groupFilterEl.appendChild(opt);
   });
 }
 
-// ── Render ─────────────────────────────────────────────────────────────────────
-function renderChannelList() {
+function getFilteredChannels() {
   const query = channelSearchEl.value.trim().toLowerCase();
   const group = groupFilterEl.value;
-
   let filtered = allChannels;
   if (group) filtered = filtered.filter((c) => c.group === group);
   if (query) filtered = filtered.filter((c) => c.name.toLowerCase().includes(query));
+  return filtered;
+}
+
+// ── Render ─────────────────────────────────────────────────────────────────────
+function renderChannelList() {
+  const filtered = getFilteredChannels();
 
   if (filtered.length === 0) {
     channelListEl.innerHTML = `
-      <div style="padding:32px 16px; text-align:center; color:var(--text-faint);">
-        No channels found
+      <div style="padding:32px 16px; text-align:center; color:var(--text-faint); font-size:12px; letter-spacing:0.08em;">
+        NO CHANNELS FOUND
       </div>`;
     return;
   }
+
+  // Build a global channel number map (stable across filters)
+  const numMap = {};
+  allChannels.forEach((ch, i) => { numMap[ch.id] = i + 1; });
 
   // Group channels by category
   const grouped = {};
@@ -88,40 +132,41 @@ function renderChannelList() {
   const html = Object.entries(grouped)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([groupName, channels]) => {
-      const items = channels.map((ch) => channelItemHtml(ch)).join('');
-      return `
-        <div class="channel-group-header">${esc(groupName)}</div>
-        ${items}`;
+      const items = channels.map((ch) => channelItemHtml(ch, numMap[ch.id])).join('');
+      return `<div class="channel-group-header">${esc(groupName.toUpperCase())}</div>${items}`;
     })
     .join('');
 
   channelListEl.innerHTML = html;
 
-  // Bind click events
   channelListEl.querySelectorAll('.channel-item').forEach((el) => {
     el.addEventListener('click', () => {
-      const id = el.dataset.id;
-      const ch = allChannels.find((c) => String(c.id) === id);
+      const id = Number(el.dataset.id);
+      const ch = allChannels.find((c) => c.id === id);
       if (ch) playChannel(ch);
     });
   });
 
-  // Restore active state
   if (currentChannelId) {
     const active = channelListEl.querySelector(`[data-id="${currentChannelId}"]`);
-    if (active) active.classList.add('active');
+    if (active) {
+      active.classList.add('active');
+      active.scrollIntoView({ block: 'nearest' });
+    }
   }
 }
 
-function channelItemHtml(ch) {
+function channelItemHtml(ch, num) {
   const logoHtml = ch.logo
     ? `<img class="channel-logo" src="${esc(ch.logo)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
     : '';
   const initial = ch.name.charAt(0).toUpperCase();
   const placeholderStyle = ch.logo ? 'style="display:none"' : '';
+  const numStr = String(num).padStart(2, '0');
 
   return `
     <div class="channel-item${currentChannelId === ch.id ? ' active' : ''}" data-id="${ch.id}">
+      <span class="channel-number">${numStr}</span>
       ${logoHtml}
       <div class="channel-logo-placeholder" ${placeholderStyle}>${esc(initial)}</div>
       <div class="channel-info">
@@ -133,30 +178,29 @@ function channelItemHtml(ch) {
 // ── Playback ───────────────────────────────────────────────────────────────────
 async function playChannel(ch) {
   currentChannelId = ch.id;
-  renderChannelList(); // re-render to update active state
+  renderChannelList();
 
   const streamUrl = `/api/stream/${ch.id}`;
 
   playerOverlayEl.classList.add('hidden');
   loadingOverlayEl.classList.remove('hidden');
 
-  // Update now-playing bar
-  nowPlayingName.textContent = ch.name;
+  nowPlayingName.textContent = ch.name.toUpperCase();
   nowPlayingName.classList.remove('text-muted');
-  nowPlayingGroup.textContent = ch.group || '';
+  nowPlayingGroup.textContent = ch.group ? ch.group.toUpperCase() : '';
   if (ch.logo) {
     nowPlayingLogo.src = ch.logo;
     nowPlayingLogo.classList.remove('hidden');
   } else {
     nowPlayingLogo.classList.add('hidden');
   }
+  liveBadge.classList.remove('hidden');
 
   clearEpg();
   loadEpg(ch.id);
 
   destroyPlayer();
 
-  // Probe the stream type before deciding how to play it
   let streamType = 'mpegts';
   try {
     const typeRes = await fetch(`/api/stream/${ch.id}/type`);
@@ -193,7 +237,6 @@ function playHls(streamUrl) {
       }
     });
   } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-    // Safari native HLS
     videoEl.src = streamUrl;
     videoEl.addEventListener('loadedmetadata', () => {
       loadingOverlayEl.classList.add('hidden');
@@ -206,19 +249,12 @@ function playHls(streamUrl) {
 
 function playMpegTs(streamUrl) {
   if (typeof mpegts !== 'undefined' && mpegts.isSupported()) {
-    mpegtsPlayer = mpegts.createPlayer({
-      type: 'mpegts',
-      url: streamUrl,
-      isLive: true,
-    });
+    mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', url: streamUrl, isLive: true });
     mpegtsPlayer.attachMediaElement(videoEl);
     mpegtsPlayer.load();
     mpegtsPlayer.play()
       .then(() => { loadingOverlayEl.classList.add('hidden'); })
-      .catch(() => {
-        destroyPlayer();
-        tryNativePlayback(streamUrl);
-      });
+      .catch(() => { destroyPlayer(); tryNativePlayback(streamUrl); });
 
     mpegtsPlayer.on(mpegts.Events.ERROR, () => {
       destroyPlayer();
@@ -236,19 +272,13 @@ function tryNativePlayback(url) {
     .then(() => { loadingOverlayEl.classList.add('hidden'); })
     .catch(() => {
       loadingOverlayEl.classList.add('hidden');
-      toast('error', 'Could not play this stream');
+      toast('error', 'COULD NOT PLAY THIS STREAM');
     });
 }
 
 function destroyPlayer() {
-  if (hlsInstance) {
-    hlsInstance.destroy();
-    hlsInstance = null;
-  }
-  if (mpegtsPlayer) {
-    mpegtsPlayer.destroy();
-    mpegtsPlayer = null;
-  }
+  if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+  if (mpegtsPlayer) { mpegtsPlayer.destroy(); mpegtsPlayer = null; }
   videoEl.removeAttribute('src');
   videoEl.load();
 }
@@ -262,7 +292,7 @@ async function loadEpg(channelId) {
     const { current, next } = await res.json();
     displayEpg(current, next, channelId);
   } catch {
-    // EPG is optional — silently ignore fetch errors
+    // EPG is optional — silently ignore
   }
 }
 
@@ -280,21 +310,32 @@ function displayEpg(current, next, channelId) {
     const start = new Date(current.start_time);
     const end   = new Date(current.end_time);
 
-    epgCurrentTitle.textContent = current.title;
-    epgCurrentTime.textContent  = `${fmtTime(start)} – ${fmtTime(end)}`;
+    epgCurrentTitle.textContent = current.title.toUpperCase();
+    epgCurrentTime.textContent  = `${fmtTime(start)}–${fmtTime(end)}`;
 
-    // Progress bar (updated every 30 s)
+    if (current.category) {
+      epgCurrentCat.textContent = current.category.toUpperCase();
+      epgCurrentCat.style.display = '';
+    } else {
+      epgCurrentCat.style.display = 'none';
+    }
+
+    if (current.description) {
+      epgCurrentDesc.textContent = current.description;
+      epgDescRow.style.display = 'flex';
+    } else {
+      epgDescRow.style.display = 'none';
+    }
+
     const updateProgress = () => {
-      const now      = Date.now();
-      const total    = end - start;
-      const elapsed  = Math.max(0, now - start);
-      const pct      = Math.min(100, (elapsed / total) * 100);
-      epgProgress.style.width = pct + '%';
+      const now     = Date.now();
+      const total   = end - start;
+      const elapsed = Math.max(0, now - start);
+      epgProgress.style.width = Math.min(100, (elapsed / total) * 100) + '%';
     };
     updateProgress();
     epgTimer = setInterval(updateProgress, 30_000);
 
-    // Refresh EPG when current programme ends
     const msUntilEnd = end - Date.now();
     if (msUntilEnd > 0) {
       epgRefreshTimer = setTimeout(() => loadEpg(channelId), msUntilEnd + 5_000);
@@ -302,11 +343,14 @@ function displayEpg(current, next, channelId) {
   } else {
     epgCurrentTitle.textContent = '';
     epgCurrentTime.textContent  = '';
+    epgCurrentCat.style.display = 'none';
+    epgDescRow.style.display    = 'none';
     epgProgress.style.width     = '0%';
   }
 
   if (next) {
-    epgNextTitle.textContent = next.title;
+    epgNextTitle.textContent = next.title.toUpperCase();
+    epgNextTime.textContent  = fmtTime(new Date(next.start_time));
     epgNextWrap.style.display = 'flex';
   } else {
     epgNextWrap.style.display = 'none';
@@ -315,15 +359,17 @@ function displayEpg(current, next, channelId) {
 
 function clearEpg() {
   clearEpgTimers();
-  epgBar.style.display = 'none';
+  epgBar.style.display        = 'none';
   epgCurrentTitle.textContent = '';
   epgCurrentTime.textContent  = '';
+  epgCurrentCat.style.display = 'none';
+  epgDescRow.style.display    = 'none';
   epgProgress.style.width     = '0%';
   epgNextWrap.style.display   = 'none';
 }
 
 function clearEpgTimers() {
-  if (epgTimer)        { clearInterval(epgTimer);  epgTimer = null; }
+  if (epgTimer)        { clearInterval(epgTimer);      epgTimer = null; }
   if (epgRefreshTimer) { clearTimeout(epgRefreshTimer); epgRefreshTimer = null; }
 }
 
@@ -332,17 +378,11 @@ function fmtTime(date) {
 }
 
 // ── Video events ───────────────────────────────────────────────────────────────
-videoEl.addEventListener('waiting', () => {
-  loadingOverlayEl.classList.remove('hidden');
-});
-
-videoEl.addEventListener('playing', () => {
+videoEl.addEventListener('waiting', () => { loadingOverlayEl.classList.remove('hidden'); });
+videoEl.addEventListener('playing', () => { loadingOverlayEl.classList.add('hidden'); });
+videoEl.addEventListener('error',   () => {
   loadingOverlayEl.classList.add('hidden');
-});
-
-videoEl.addEventListener('error', () => {
-  loadingOverlayEl.classList.add('hidden');
-  toast('error', 'Stream error — the channel may be unavailable');
+  toast('error', 'STREAM ERROR — CHANNEL MAY BE UNAVAILABLE');
 });
 
 // ── Toast ──────────────────────────────────────────────────────────────────────

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Program Guide — IPTV-80</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/main.css">
+</head>
+<body>
+
+<div class="guide-layout">
+  <header class="guide-header">
+    <span class="guide-title">&#9641; PROGRAM GUIDE</span>
+    <span class="guide-date" id="guide-date"></span>
+    <span class="guide-time-now" id="guide-clock"></span>
+    <div class="guide-controls">
+      <button class="guide-now-btn" id="guide-now-btn">&#9654; NOW</button>
+      <select id="guide-hours" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:11px;padding:4px 8px;text-transform:uppercase;letter-spacing:0.06em;">
+        <option value="2">2 HRS</option>
+        <option value="4" selected>4 HRS</option>
+        <option value="6">6 HRS</option>
+        <option value="8">8 HRS</option>
+      </select>
+      <a class="guide-back" href="/">&#9664; PLAYER</a>
+    </div>
+  </header>
+
+  <div class="guide-body">
+    <div class="guide-grid-wrap" id="guide-grid-wrap">
+      <div class="guide-no-data" id="guide-status">LOADING SCHEDULE…</div>
+    </div>
+  </div>
+</div>
+
+<!-- Programme detail popup -->
+<div class="guide-programme-popup hidden" id="guide-popup">
+  <h3 id="popup-title"></h3>
+  <div class="popup-time" id="popup-time"></div>
+  <div class="popup-desc" id="popup-desc"></div>
+  <div class="popup-cat"  id="popup-cat"></div>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="/js/guide.js"></script>
+</body>
+</html>

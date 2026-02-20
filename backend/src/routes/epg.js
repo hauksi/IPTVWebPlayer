@@ -20,6 +20,40 @@ router.get('/now', (_req, res) => {
 });
 
 /**
+ * GET /api/epg/schedule?hours=4
+ * Returns programmes for the next N hours (default 4, max 12).
+ * Groups by channel_tvg_id. Used by the EPG guide page.
+ */
+router.get('/schedule', (req, res) => {
+  const hours = Math.min(Math.max(parseInt(req.query.hours) || 4, 1), 12);
+  const now = new Date();
+  // Include programmes already running (started up to 6h ago) through end of window
+  const windowStart = new Date(now.getTime() - 6 * 3600 * 1000).toISOString();
+  const windowEnd   = new Date(now.getTime() + hours * 3600 * 1000).toISOString();
+
+  try {
+    const rows = db.getDb()
+      .prepare(
+        `SELECT channel_tvg_id, title, description, category, start_time, end_time
+         FROM programmes
+         WHERE end_time > ? AND start_time < ?
+         ORDER BY channel_tvg_id, start_time`
+      )
+      .all(windowStart, windowEnd);
+
+    const schedule = {};
+    for (const row of rows) {
+      if (!schedule[row.channel_tvg_id]) schedule[row.channel_tvg_id] = [];
+      schedule[row.channel_tvg_id].push(row);
+    }
+
+    res.json({ from: windowStart, to: windowEnd, schedule });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * GET /api/epg/:channelId
  * Returns { current, next } programme for a specific channel (looked up by its DB id).
  * The channel's tvg_id is used to match against the XMLTV programme data.
