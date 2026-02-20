@@ -865,3 +865,138 @@ tbody td { padding: 9px 12px; vertical-align: middle; }
 .login-form { display: flex; flex-direction: column; gap: 14px; }
 .login-form input { width: 100%; padding: 10px 12px; font-size: 13px; }
 .login-error { color: var(--red); font-size: 12px; text-align: center; letter-spacing: 0.05em; }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   FAVORITES
+   ════════════════════════════════════════════════════════════════════════════ */
+
+.ch-fav-btn {
+  background: none; border: none;
+  color: var(--text-faint);
+  font-size: 14px; padding: 0 2px 0 4px;
+  cursor: pointer; flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.1s, color 0.1s;
+  line-height: 1; font-family: inherit;
+}
+.channel-item:hover .ch-fav-btn { opacity: 1; }
+.ch-fav-btn.active {
+  opacity: 1;
+  color: var(--accent3);
+  text-shadow: 0 0 6px rgba(255, 215, 0, 0.6);
+}
+
+.channel-group-header.fav-header {
+  color: var(--accent3);
+  border-bottom-color: rgba(255, 215, 0, 0.3);
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   GUIDE FILTER ROW
+   ════════════════════════════════════════════════════════════════════════════ */
+
+.guide-filter-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 14px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0; flex-wrap: wrap;
+}
+.guide-filter-row input,
+.guide-filter-row select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text); font-family: inherit;
+  font-size: 11px; padding: 5px 10px;
+  text-transform: uppercase; letter-spacing: 0.05em;
+  outline: none;
+}
+.guide-filter-row input { flex: 1; min-width: 140px; }
+.guide-filter-row input:focus,
+.guide-filter-row select:focus { border-color: var(--accent); box-shadow: var(--glow-sm); }
+.guide-filter-row input::placeholder { color: var(--text-faint); }
+.guide-filter-count {
+  font-size: 10px; color: var(--text-muted);
+  white-space: nowrap; letter-spacing: 0.06em;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   MOBILE TOPBAR & SIDEBAR OVERLAY
+   ════════════════════════════════════════════════════════════════════════════ */
+
+.mobile-topbar { display: none; }
+
+.sidebar-backdrop {
+  display: none;
+  position: fixed; inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  z-index: 190;
+  cursor: pointer;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   RESPONSIVE — MOBILE (≤ 768px)
+   ════════════════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  /* Mobile topbar: hamburger + channel name */
+  .mobile-topbar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0; z-index: 10;
+  }
+  .sidebar-toggle {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-size: 18px; padding: 3px 9px;
+    cursor: pointer; font-family: inherit; line-height: 1; flex-shrink: 0;
+  }
+  .sidebar-toggle:hover { border-color: var(--accent); box-shadow: var(--glow-sm); }
+  .mobile-ch-name {
+    font-size: 12px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
+  }
+
+  /* Sidebar slides in from left */
+  .sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0;
+    width: 85vw; max-width: 320px;
+    z-index: 200;
+    transform: translateX(-110%);
+    transition: transform 0.22s ease;
+    box-shadow: none;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    box-shadow: 4px 0 30px rgba(0, 232, 208, 0.15);
+  }
+  .sidebar-backdrop { display: block; }
+
+  /* Player main fills full width */
+  .player-main { width: 100vw; }
+
+  /* Taller video area (minus topbar + player bar) */
+  #video-player { max-height: calc(100svh - 46px - 72px); }
+
+  /* Compact player bar */
+  .player-bar {
+    flex-wrap: wrap; padding: 8px 12px; gap: 6px; min-height: auto;
+  }
+  .epg-bar {
+    width: 100%; border-left: none; border-top: 1px solid var(--border);
+    padding-left: 0; padding-top: 8px; margin-left: 0; margin-top: 2px;
+  }
+
+  /* Always show fav star on mobile (no :hover available) */
+  .ch-fav-btn { opacity: 0.35; }
+  .ch-fav-btn.active { opacity: 1; }
+
+  /* Guide header wraps on narrow screens */
+  .guide-header { flex-wrap: wrap; padding: 8px 10px; gap: 6px; }
+  .guide-date { display: none; }
+  .guide-controls { flex-wrap: wrap; gap: 6px; }
+  .guide-filter-row { padding: 6px 10px; }
+}

@@ -55,6 +55,10 @@
 
   <!-- Main player area -->
   <main class="player-main">
+    <div class="mobile-topbar">
+      <button class="sidebar-toggle" id="sidebar-toggle">&#9776;</button>
+      <span class="mobile-ch-name" id="mobile-ch-name">IPTV-80</span>
+    </div>
     <div class="player-wrapper">
       <video id="video-player" controls playsinline></video>
 
@@ -107,6 +111,7 @@
   </main>
 </div>
 
+<div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
 <div id="toast-container"></div>
 
 <script src="/js/player.js"></script>

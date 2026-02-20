@@ -5,8 +5,9 @@ let allChannels = [];
 let currentChannelId = null;
 let hlsInstance = null;
 let mpegtsPlayer = null;
-let epgTimer = null;       // interval that refreshes the EPG progress bar
-let epgRefreshTimer = null; // timeout to re-fetch EPG when current programme ends
+let epgTimer = null;
+let epgRefreshTimer = null;
+let favorites = new Set(JSON.parse(localStorage.getItem('iptv-favorites') || '[]'));
 
 // ── Elements ───────────────────────────────────────────────────────────────────
 const videoEl          = document.getElementById('video-player');
@@ -29,17 +30,65 @@ const epgProgress      = document.getElementById('epg-progress');
 const epgNextWrap      = document.getElementById('epg-next-wrap');
 const epgNextTitle     = document.getElementById('epg-next-title');
 const epgNextTime      = document.getElementById('epg-next-time');
+const mobileChName     = document.getElementById('mobile-ch-name');
 
 // ── Init ───────────────────────────────────────────────────────────────────────
 async function init() {
+  initMobileSidebar();
   await loadChannels();
   channelSearchEl.addEventListener('input', renderChannelList);
   groupFilterEl.addEventListener('change', renderChannelList);
-
-  // Keyboard shortcuts
   document.addEventListener('keydown', onKeyDown);
+
+  // Auto-play channel from ?ch= URL param (navigation from guide page)
+  const params = new URLSearchParams(location.search);
+  const chParam = params.get('ch');
+  if (chParam) {
+    const ch = allChannels.find((c) => String(c.id) === chParam);
+    if (ch) playChannel(ch);
+  }
 }
 
+// ── Mobile sidebar ─────────────────────────────────────────────────────────────
+function initMobileSidebar() {
+  const toggle   = document.getElementById('sidebar-toggle');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const sidebar  = document.querySelector('.sidebar');
+
+  if (!toggle || !backdrop || !sidebar) return;
+
+  toggle.addEventListener('click', () => {
+    sidebar.classList.toggle('open');
+    backdrop.classList.toggle('hidden');
+  });
+
+  backdrop.addEventListener('click', () => {
+    sidebar.classList.remove('open');
+    backdrop.classList.add('hidden');
+  });
+}
+
+function closeSidebarOnMobile() {
+  if (window.innerWidth > 768) return;
+  const sidebar  = document.querySelector('.sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  sidebar.classList.remove('open');
+  backdrop.classList.add('hidden');
+}
+
+// ── Favorites ──────────────────────────────────────────────────────────────────
+function saveFavorites() {
+  localStorage.setItem('iptv-favorites', JSON.stringify([...favorites]));
+}
+
+function toggleFavorite(id) {
+  if (favorites.has(id)) favorites.delete(id);
+  else favorites.add(id);
+  saveFavorites();
+  renderChannelList();
+}
+
+// ── Keyboard shortcuts ─────────────────────────────────────────────────────────
 function onKeyDown(e) {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === ' ') {
@@ -49,7 +98,7 @@ function onKeyDown(e) {
   }
   if (e.key === 'ArrowUp')   { e.preventDefault(); navigateChannel(-1); }
   if (e.key === 'ArrowDown') { e.preventDefault(); navigateChannel(+1); }
-  if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); }
+  if (e.key === 'f' || e.key === 'F') toggleFullscreen();
 }
 
 function navigateChannel(delta) {
@@ -61,11 +110,8 @@ function navigateChannel(delta) {
 }
 
 function toggleFullscreen() {
-  if (!document.fullscreenElement) {
-    videoEl.requestFullscreen().catch(() => {});
-  } else {
-    document.exitFullscreen();
-  }
+  if (!document.fullscreenElement) videoEl.requestFullscreen().catch(() => {});
+  else document.exitFullscreen();
 }
 
 // ── Fetch channels from API ────────────────────────────────────────────────────
@@ -117,11 +163,23 @@ function renderChannelList() {
     return;
   }
 
-  // Build a global channel number map (stable across filters)
+  // Global channel number map (stable, based on full list order)
   const numMap = {};
   allChannels.forEach((ch, i) => { numMap[ch.id] = i + 1; });
 
-  // Group channels by category
+  const sections = [];
+
+  // Favorites section first (only channels that pass current filter)
+  const favInView = filtered.filter((ch) => favorites.has(ch.id));
+  if (favInView.length > 0) {
+    sections.push({
+      header: '★ FAVORITES',
+      headerClass: 'fav-header',
+      channels: favInView,
+    });
+  }
+
+  // Remaining channels grouped by category
   const grouped = {};
   filtered.forEach((ch) => {
     const g = ch.group || 'Uncategorized';
@@ -129,30 +187,44 @@ function renderChannelList() {
     grouped[g].push(ch);
   });
 
-  const html = Object.entries(grouped)
+  Object.entries(grouped)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([groupName, channels]) => {
+    .forEach(([groupName, channels]) => {
+      sections.push({ header: groupName.toUpperCase(), headerClass: '', channels });
+    });
+
+  const html = sections
+    .map(({ header, headerClass, channels }) => {
       const items = channels.map((ch) => channelItemHtml(ch, numMap[ch.id])).join('');
-      return `<div class="channel-group-header">${esc(groupName.toUpperCase())}</div>${items}`;
+      return `<div class="channel-group-header ${headerClass}">${esc(header)}</div>${items}`;
     })
     .join('');
 
   channelListEl.innerHTML = html;
 
+  // Click to play
   channelListEl.querySelectorAll('.channel-item').forEach((el) => {
     el.addEventListener('click', () => {
       const id = Number(el.dataset.id);
       const ch = allChannels.find((c) => c.id === id);
-      if (ch) playChannel(ch);
+      if (ch) { playChannel(ch); closeSidebarOnMobile(); }
     });
   });
 
+  // Star button — toggle favorite, don't start playback
+  channelListEl.querySelectorAll('.ch-fav-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFavorite(Number(btn.dataset.fav));
+    });
+  });
+
+  // Restore active highlight and scroll into view
   if (currentChannelId) {
-    const active = channelListEl.querySelector(`[data-id="${currentChannelId}"]`);
-    if (active) {
-      active.classList.add('active');
-      active.scrollIntoView({ block: 'nearest' });
-    }
+    // Mark only first occurrence (the one in favorites row or normal row)
+    const actives = channelListEl.querySelectorAll(`[data-id="${currentChannelId}"]`);
+    actives.forEach((el) => el.classList.add('active'));
+    actives[0]?.scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -163,6 +235,7 @@ function channelItemHtml(ch, num) {
   const initial = ch.name.charAt(0).toUpperCase();
   const placeholderStyle = ch.logo ? 'style="display:none"' : '';
   const numStr = String(num).padStart(2, '0');
+  const isFav = favorites.has(ch.id);
 
   return `
     <div class="channel-item${currentChannelId === ch.id ? ' active' : ''}" data-id="${ch.id}">
@@ -172,6 +245,7 @@ function channelItemHtml(ch, num) {
       <div class="channel-info">
         <div class="channel-name truncate">${esc(ch.name)}</div>
       </div>
+      <button class="ch-fav-btn${isFav ? ' active' : ''}" data-fav="${ch.id}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">&#9733;</button>
     </div>`;
 }
 
@@ -185,9 +259,12 @@ async function playChannel(ch) {
   playerOverlayEl.classList.add('hidden');
   loadingOverlayEl.classList.remove('hidden');
 
-  nowPlayingName.textContent = ch.name.toUpperCase();
+  const displayName = ch.name.toUpperCase();
+  nowPlayingName.textContent = displayName;
   nowPlayingName.classList.remove('text-muted');
   nowPlayingGroup.textContent = ch.group ? ch.group.toUpperCase() : '';
+  if (mobileChName) mobileChName.textContent = displayName;
+
   if (ch.logo) {
     nowPlayingLogo.src = ch.logo;
     nowPlayingLogo.classList.remove('hidden');
@@ -198,7 +275,6 @@ async function playChannel(ch) {
 
   clearEpg();
   loadEpg(ch.id);
-
   destroyPlayer();
 
   let streamType = 'mpegts';
@@ -208,15 +284,10 @@ async function playChannel(ch) {
       const data = await typeRes.json();
       streamType = data.streamType;
     }
-  } catch {
-    // Default to mpegts if probe fails
-  }
+  } catch { /* default to mpegts */ }
 
-  if (streamType === 'hls') {
-    playHls(streamUrl);
-  } else {
-    playMpegTs(streamUrl);
-  }
+  if (streamType === 'hls') playHls(streamUrl);
+  else playMpegTs(streamUrl);
 }
 
 function playHls(streamUrl) {
@@ -224,17 +295,12 @@ function playHls(streamUrl) {
     hlsInstance = new Hls();
     hlsInstance.loadSource(streamUrl);
     hlsInstance.attachMedia(videoEl);
-
     hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
       loadingOverlayEl.classList.add('hidden');
       videoEl.play().catch(() => {});
     });
-
-    hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
-      if (data.fatal) {
-        destroyPlayer();
-        tryNativePlayback(streamUrl);
-      }
+    hlsInstance.on(Hls.Events.ERROR, (_e, data) => {
+      if (data.fatal) { destroyPlayer(); tryNativePlayback(streamUrl); }
     });
   } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
     videoEl.src = streamUrl;
@@ -255,11 +321,7 @@ function playMpegTs(streamUrl) {
     mpegtsPlayer.play()
       .then(() => { loadingOverlayEl.classList.add('hidden'); })
       .catch(() => { destroyPlayer(); tryNativePlayback(streamUrl); });
-
-    mpegtsPlayer.on(mpegts.Events.ERROR, () => {
-      destroyPlayer();
-      tryNativePlayback(streamUrl);
-    });
+    mpegtsPlayer.on(mpegts.Events.ERROR, () => { destroyPlayer(); tryNativePlayback(streamUrl); });
   } else {
     tryNativePlayback(streamUrl);
   }
@@ -277,44 +339,36 @@ function tryNativePlayback(url) {
 }
 
 function destroyPlayer() {
-  if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+  if (hlsInstance)  { hlsInstance.destroy();  hlsInstance = null; }
   if (mpegtsPlayer) { mpegtsPlayer.destroy(); mpegtsPlayer = null; }
   videoEl.removeAttribute('src');
   videoEl.load();
 }
 
 // ── EPG ────────────────────────────────────────────────────────────────────────
-
 async function loadEpg(channelId) {
   try {
     const res = await fetch(`/api/epg/${channelId}`);
     if (!res.ok) return;
     const { current, next } = await res.json();
     displayEpg(current, next, channelId);
-  } catch {
-    // EPG is optional — silently ignore
-  }
+  } catch { /* EPG is optional */ }
 }
 
 function displayEpg(current, next, channelId) {
   clearEpgTimers();
-
-  if (!current && !next) {
-    epgBar.style.display = 'none';
-    return;
-  }
+  if (!current && !next) { epgBar.style.display = 'none'; return; }
 
   epgBar.style.display = 'flex';
 
   if (current) {
     const start = new Date(current.start_time);
     const end   = new Date(current.end_time);
-
     epgCurrentTitle.textContent = current.title.toUpperCase();
     epgCurrentTime.textContent  = `${fmtTime(start)}–${fmtTime(end)}`;
 
     if (current.category) {
-      epgCurrentCat.textContent = current.category.toUpperCase();
+      epgCurrentCat.textContent   = current.category.toUpperCase();
       epgCurrentCat.style.display = '';
     } else {
       epgCurrentCat.style.display = 'none';
@@ -322,24 +376,20 @@ function displayEpg(current, next, channelId) {
 
     if (current.description) {
       epgCurrentDesc.textContent = current.description;
-      epgDescRow.style.display = 'flex';
+      epgDescRow.style.display   = 'flex';
     } else {
       epgDescRow.style.display = 'none';
     }
 
     const updateProgress = () => {
-      const now     = Date.now();
-      const total   = end - start;
-      const elapsed = Math.max(0, now - start);
-      epgProgress.style.width = Math.min(100, (elapsed / total) * 100) + '%';
+      const pct = Math.min(100, (Math.max(0, Date.now() - start) / (end - start)) * 100);
+      epgProgress.style.width = pct + '%';
     };
     updateProgress();
     epgTimer = setInterval(updateProgress, 30_000);
 
     const msUntilEnd = end - Date.now();
-    if (msUntilEnd > 0) {
-      epgRefreshTimer = setTimeout(() => loadEpg(channelId), msUntilEnd + 5_000);
-    }
+    if (msUntilEnd > 0) epgRefreshTimer = setTimeout(() => loadEpg(channelId), msUntilEnd + 5_000);
   } else {
     epgCurrentTitle.textContent = '';
     epgCurrentTime.textContent  = '';
@@ -349,8 +399,8 @@ function displayEpg(current, next, channelId) {
   }
 
   if (next) {
-    epgNextTitle.textContent = next.title.toUpperCase();
-    epgNextTime.textContent  = fmtTime(new Date(next.start_time));
+    epgNextTitle.textContent  = next.title.toUpperCase();
+    epgNextTime.textContent   = fmtTime(new Date(next.start_time));
     epgNextWrap.style.display = 'flex';
   } else {
     epgNextWrap.style.display = 'none';
