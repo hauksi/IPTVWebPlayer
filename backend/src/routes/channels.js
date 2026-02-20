@@ -22,6 +22,26 @@ router.get('/', (_req, res) => {
   res.json(safe);
 });
 
+// Export enabled channels as an M3U playlist
+router.get('/m3u', (req, res) => {
+  const channels = db.getChannels({ enabled: true });
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+
+  let m3u = '#EXTM3U\n';
+  for (const ch of channels) {
+    const tvgId   = (ch.tvg_id      || '').replace(/"/g, '');
+    const tvgName = (ch.tvg_name    || ch.name).replace(/"/g, '');
+    const logo    = (ch.logo        || '').replace(/"/g, '');
+    const group   = (ch.group_title || '').replace(/"/g, '');
+    m3u += `#EXTINF:-1 tvg-id="${tvgId}" tvg-name="${tvgName}" tvg-logo="${logo}" group-title="${group}",${ch.name}\n`;
+    m3u += `${baseUrl}/api/proxy/${ch.id}\n`;
+  }
+
+  res.setHeader('Content-Type', 'application/x-mpegURL; charset=utf-8');
+  res.setHeader('Content-Disposition', 'inline; filename="playlist.m3u"');
+  res.send(m3u);
+});
+
 // List distinct groups of enabled channels
 router.get('/groups', (_req, res) => {
   const groups = db.getGroups(null);

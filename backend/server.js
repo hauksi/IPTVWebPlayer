@@ -37,6 +37,9 @@ app.use('/api/stream', streamRouter);
 app.use('/api/proxy', proxyRouter);
 app.use('/api/epg', epgRoutes);
 
+// ── M3U export shortcut ────────────────────────────────────────────────────────
+app.get('/m3u', (req, res) => res.redirect(301, '/api/channels/m3u'));
+
 // ── Catch-all: serve the SPA ───────────────────────────────────────────────────
 app.get('*', (req, res) => {
   if (req.path.startsWith('/admin')) {
