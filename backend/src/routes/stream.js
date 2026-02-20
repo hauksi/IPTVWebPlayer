@@ -112,6 +112,36 @@ async function sendProxied(targetUrl, req, res) {
 
 const streamRouter = express.Router();
 
+/**
+ * GET /api/stream/:channelId/type
+ * Probes the upstream to detect whether the stream is HLS or MPEG-TS.
+ * Connects to the upstream, reads only the response headers, then disconnects.
+ * Returns { streamType: 'hls' | 'mpegts', contentType: string }
+ */
+streamRouter.get('/:channelId/type', async (req, res) => {
+  const channel = db.getChannel(req.params.channelId);
+  if (!channel || !channel.enabled) {
+    return res.status(404).json({ error: 'Channel not found or not available' });
+  }
+
+  try {
+    const upstream = await fetchUpstream(channel.stream_url, {});
+    const contentType = (upstream.headers['content-type'] || '').toLowerCase();
+    // Immediately abort — we only needed the headers
+    upstream.destroy();
+
+    const isHls =
+      contentType.includes('mpegurl') ||
+      contentType.includes('x-mpegurl') ||
+      channel.stream_url.includes('.m3u8');
+
+    res.json({ streamType: isHls ? 'hls' : 'mpegts', contentType });
+  } catch {
+    // If probe fails, default to mpegts (most common for Xtream Codes providers)
+    res.json({ streamType: 'mpegts', contentType: 'unknown' });
+  }
+});
+
 streamRouter.get('/:channelId', async (req, res) => {
   const channel = db.getChannel(req.params.channelId);
   if (!channel || !channel.enabled) {

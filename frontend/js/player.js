@@ -4,6 +4,7 @@
 let allChannels = [];
 let currentChannelId = null;
 let hlsInstance = null;
+let mpegtsPlayer = null;
 let epgTimer = null;       // interval that refreshes the EPG progress bar
 let epgRefreshTimer = null; // timeout to re-fetch EPG when current programme ends
 
@@ -130,7 +131,7 @@ function channelItemHtml(ch) {
 }
 
 // ── Playback ───────────────────────────────────────────────────────────────────
-function playChannel(ch) {
+async function playChannel(ch) {
   currentChannelId = ch.id;
   renderChannelList(); // re-render to update active state
 
@@ -153,11 +154,30 @@ function playChannel(ch) {
   clearEpg();
   loadEpg(ch.id);
 
-  destroyHls();
+  destroyPlayer();
 
+  // Probe the stream type before deciding how to play it
+  let streamType = 'mpegts';
+  try {
+    const typeRes = await fetch(`/api/stream/${ch.id}/type`);
+    if (typeRes.ok) {
+      const data = await typeRes.json();
+      streamType = data.streamType;
+    }
+  } catch {
+    // Default to mpegts if probe fails
+  }
+
+  if (streamType === 'hls') {
+    playHls(streamUrl);
+  } else {
+    playMpegTs(streamUrl);
+  }
+}
+
+function playHls(streamUrl) {
   if (Hls.isSupported()) {
     hlsInstance = new Hls();
-
     hlsInstance.loadSource(streamUrl);
     hlsInstance.attachMedia(videoEl);
 
@@ -168,7 +188,7 @@ function playChannel(ch) {
 
     hlsInstance.on(Hls.Events.ERROR, (_event, data) => {
       if (data.fatal) {
-        destroyHls();
+        destroyPlayer();
         tryNativePlayback(streamUrl);
       }
     });
@@ -179,6 +199,31 @@ function playChannel(ch) {
       loadingOverlayEl.classList.add('hidden');
       videoEl.play().catch(() => {});
     }, { once: true });
+  } else {
+    tryNativePlayback(streamUrl);
+  }
+}
+
+function playMpegTs(streamUrl) {
+  if (typeof mpegts !== 'undefined' && mpegts.isSupported()) {
+    mpegtsPlayer = mpegts.createPlayer({
+      type: 'mpegts',
+      url: streamUrl,
+      isLive: true,
+    });
+    mpegtsPlayer.attachMediaElement(videoEl);
+    mpegtsPlayer.load();
+    mpegtsPlayer.play()
+      .then(() => { loadingOverlayEl.classList.add('hidden'); })
+      .catch(() => {
+        destroyPlayer();
+        tryNativePlayback(streamUrl);
+      });
+
+    mpegtsPlayer.on(mpegts.Events.ERROR, () => {
+      destroyPlayer();
+      tryNativePlayback(streamUrl);
+    });
   } else {
     tryNativePlayback(streamUrl);
   }
@@ -195,10 +240,14 @@ function tryNativePlayback(url) {
     });
 }
 
-function destroyHls() {
+function destroyPlayer() {
   if (hlsInstance) {
     hlsInstance.destroy();
     hlsInstance = null;
+  }
+  if (mpegtsPlayer) {
+    mpegtsPlayer.destroy();
+    mpegtsPlayer = null;
   }
   videoEl.removeAttribute('src');
   videoEl.load();
