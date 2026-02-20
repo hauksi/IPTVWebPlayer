@@ -12,6 +12,7 @@ const adminRoutes = require('./src/routes/admin');
 const channelsRoutes = require('./src/routes/channels');
 const { streamRouter, proxyRouter } = require('./src/routes/stream');
 const epgRoutes = require('./src/routes/epg');
+const hdhrRoutes = require('./src/routes/hdhr');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -36,6 +37,9 @@ app.use('/api/channels', channelsRoutes);
 app.use('/api/stream', streamRouter);
 app.use('/api/proxy', proxyRouter);
 app.use('/api/epg', epgRoutes);
+
+// ── HDHomeRun emulation ────────────────────────────────────────────────────────
+app.use('/', hdhrRoutes);
 
 // ── M3U export shortcut ────────────────────────────────────────────────────────
 app.get('/m3u', (req, res) => res.redirect(301, '/api/channels/m3u'));
