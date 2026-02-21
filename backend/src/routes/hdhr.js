@@ -64,7 +64,7 @@ router.get('/lineup.json', (req, res) => {
   const lineup = channels.map((ch, idx) => ({
     GuideNumber: String(idx + 1),
     GuideName:   ch.name,
-    URL:         `${baseUrl}/api/proxy/${ch.id}`,
+    URL:         `${baseUrl}/api/stream/${ch.id}`,
   }));
 
   res.json(lineup);

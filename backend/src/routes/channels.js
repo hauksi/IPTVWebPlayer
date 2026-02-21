@@ -34,7 +34,7 @@ router.get('/m3u', (req, res) => {
     const logo    = (ch.logo        || '').replace(/"/g, '');
     const group   = (ch.group_title || '').replace(/"/g, '');
     m3u += `#EXTINF:-1 tvg-id="${tvgId}" tvg-name="${tvgName}" tvg-logo="${logo}" group-title="${group}",${ch.name}\n`;
-    m3u += `${baseUrl}/api/proxy/${ch.id}\n`;
+    m3u += `${baseUrl}/api/stream/${ch.id}\n`;
   }
 
   res.setHeader('Content-Type', 'application/x-mpegURL; charset=utf-8');
