@@ -16,16 +16,6 @@ services:
       ADMIN_TOKEN_EXPIRY: ${ADMIN_TOKEN_EXPIRY:-24h}
       EPG_SYNC_INTERVAL_HOURS: ${EPG_SYNC_INTERVAL_HOURS:-12}
     volumes:
-      # ── Source code (bind-mounted from host) ──────────────────────────────────
-      # Mounts src/ and server.js individually so the container's node_modules
-      # (installed during image build) are left intact — no npm install needed.
-      - ./backend/src:/app/backend/src
-      - ./backend/server.js:/app/backend/server.js
-      - ./frontend:/app/frontend
-      # ── Persistent data ───────────────────────────────────────────────────────
-      - iptv_data:/app/data
-      - iptv_uploads:/app/uploads
-
-volumes:
-  iptv_data:
-  iptv_uploads:
+      # Map data directories to host paths — change the left side to your preferred location
+      - ./data:/app/data
+      - ./uploads:/app/uploads
