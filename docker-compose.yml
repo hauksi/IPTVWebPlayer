@@ -17,5 +17,5 @@ services:
       EPG_SYNC_INTERVAL_HOURS: ${EPG_SYNC_INTERVAL_HOURS:-12}
     volumes:
       # Map data directories to host paths — change the left side to your preferred location
-      - ./data:/app/data
-      - ./uploads:/app/uploads
+      - /user/iptvwebplayer/data:/app/data
+      - /user/iptvwebplayer/uploads:/app/uploads
