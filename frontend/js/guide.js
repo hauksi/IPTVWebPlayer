@@ -61,8 +61,8 @@ async function loadGuide() {
     const data = await schRes.json();
     schedule  = data.schedule || {};
 
-    // Only channels that have EPG data
-    allWithEpg = channels.filter((ch) => ch.tvg_id && schedule[ch.tvg_id]);
+    // Only channels that have EPG data (API returns tvgId, not tvg_id)
+    allWithEpg = channels.filter((ch) => ch.tvgId && schedule[ch.tvgId]);
 
     if (allWithEpg.length === 0) {
       gridWrap.innerHTML = '<div class="guide-no-data">NO EPG DATA AVAILABLE.<br>ADD AN XMLTV SOURCE IN ADMIN.</div>';
@@ -148,7 +148,7 @@ function renderGrid(chList, hours) {
 
   // Channel rows
   chList.forEach((ch, rowIdx) => {
-    const progs = schedule[ch.tvg_id] || [];
+    const progs = schedule[ch.tvgId] || [];
 
     // Channel cell (sticky left column)
     const chanCell = document.createElement('div');

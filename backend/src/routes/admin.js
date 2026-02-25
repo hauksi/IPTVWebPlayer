@@ -5,14 +5,13 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const https = require('https');
-const http = require('http');
-const zlib = require('zlib');
 
 const { requireAuth, signToken } = require('../middleware/auth');
 const db = require('../db');
 const { parseM3u } = require('../m3uParser');
 const { parseXmltv } = require('../xmltvParser');
+const { fetchText } = require('../utils/fetch');
+const scheduler = require('../scheduler');
 
 const router = express.Router();
 
@@ -244,68 +243,16 @@ router.post('/epg/sources/:id/sync', requireAuth, async (req, res) => {
   }
 });
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
+// ── EPG auto-sync info & manual sync-all ──────────────────────────────────────
 
-/**
- * Fetch a URL and return its body as a UTF-8 string.
- * Handles: gzip/deflate/br compression, HTTP redirects, non-standard ports.
- */
-function fetchText(url, maxRedirects = 8) {
-  return new Promise((resolve, reject) => {
-    if (maxRedirects < 0) return reject(new Error('Too many redirects'));
+router.get('/epg/auto-sync', requireAuth, (_req, res) => {
+  res.json(scheduler.getInfo());
+});
 
-    const client = url.startsWith('https') ? https : http;
-    const req = client.get(
-      url,
-      {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; IPTVPlayer/1.0)',
-          Accept: '*/*',
-          // Tell the server we can handle compressed responses
-          'Accept-Encoding': 'gzip, deflate',
-        },
-        timeout: 60000,
-      },
-      (res) => {
-        // Follow redirects
-        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-          res.destroy();
-          let redirectUrl;
-          try { redirectUrl = new URL(res.headers.location, url).toString(); }
-          catch { redirectUrl = res.headers.location; }
-          fetchText(redirectUrl, maxRedirects - 1).then(resolve).catch(reject);
-          return;
-        }
-
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          res.destroy();
-          return reject(new Error(`HTTP ${res.statusCode} from ${url}`));
-        }
-
-        // Decompress if the server sent a compressed body
-        const encoding = (res.headers['content-encoding'] || '').toLowerCase();
-        let stream;
-        if (encoding === 'gzip') {
-          stream = res.pipe(zlib.createGunzip());
-        } else if (encoding === 'deflate') {
-          stream = res.pipe(zlib.createInflate());
-        } else {
-          stream = res;
-        }
-
-        const chunks = [];
-        stream.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-        stream.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-        stream.on('error', reject);
-      }
-    );
-
-    req.on('error', reject);
-    req.on('timeout', () => {
-      req.destroy();
-      reject(new Error('Request timed out after 60s'));
-    });
-  });
-}
+router.post('/epg/sources/sync-all', requireAuth, async (_req, res) => {
+  // Kick off the sync in the background — don't await so the HTTP response is immediate
+  scheduler.syncAll().catch((err) => console.error('[sync-all]', err.message));
+  res.json({ message: 'Sync started for all EPG sources' });
+});
 
 module.exports = router;

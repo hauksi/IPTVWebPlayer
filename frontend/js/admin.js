@@ -45,6 +45,18 @@ function showApp() {
   loadSources();
   loadAdminChannels();
   loadEpgSources();
+  loadEpgAutoSync();
+  populateXmltvUrl();
+}
+
+function populateXmltvUrl() {
+  const el = document.getElementById('xmltv-export-url');
+  if (el) el.textContent = `${location.origin}/xmltv.xml`;
+}
+
+function copyXmltvUrl() {
+  const url = `${location.origin}/xmltv.xml`;
+  navigator.clipboard.writeText(url).then(() => toast('success', 'XMLTV URL copied'));
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────────
@@ -421,6 +433,38 @@ async function loadEpgSources() {
   }
 }
 
+async function loadEpgAutoSync() {
+  const el = document.getElementById('epg-auto-sync-info');
+  if (!el) return;
+  try {
+    const info = await api('/admin/epg/auto-sync');
+    const parts = [`Every ${info.intervalHours}h`];
+    if (info.lastSyncAt) parts.push(`· Last: ${formatDate(info.lastSyncAt)}`);
+    if (info.nextSyncAt) parts.push(`· Next: ${formatDate(info.nextSyncAt)}`);
+    if (info.syncing)    parts.push('· SYNCING…');
+    el.textContent = parts.join(' ');
+  } catch {
+    el.textContent = 'Unavailable';
+  }
+}
+
+async function syncAllEpg(btn) {
+  setBtnLoading(btn, true, 'SYNCING…');
+  try {
+    await api('/admin/epg/sources/sync-all', { method: 'POST' });
+    toast('info', 'Syncing all EPG sources in background…');
+    // Reload sources after a short delay to pick up updated counts
+    setTimeout(async () => {
+      await loadEpgSources();
+      await loadEpgAutoSync();
+    }, 3000);
+  } catch (err) {
+    toast('error', 'Sync All failed: ' + err.message);
+  } finally {
+    setBtnLoading(btn, false, '↻ Sync All Now');
+  }
+}
+
 function renderEpgSources() {
   const list = document.getElementById('epg-sources-list');
   if (!list) return;
@@ -628,10 +672,12 @@ function formatDate(ts) {
 }
 
 // ── Expose globals needed by inline onclick handlers ───────────────────────────
-window.syncSource            = syncSource;
-window.confirmDeleteSource   = confirmDeleteSource;
-window.syncEpgSource         = syncEpgSource;
+window.syncSource             = syncSource;
+window.confirmDeleteSource    = confirmDeleteSource;
+window.syncEpgSource          = syncEpgSource;
 window.confirmDeleteEpgSource = confirmDeleteEpgSource;
+window.syncAllEpg             = syncAllEpg;
+window.copyXmltvUrl           = copyXmltvUrl;
 
 // ── Start ──────────────────────────────────────────────────────────────────────
 boot();

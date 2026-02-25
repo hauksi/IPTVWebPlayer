@@ -168,7 +168,28 @@
           </form>
         </div>
 
-        <div style="margin-top:20px;">
+        <!-- XMLTV export URL -->
+        <div class="card" style="margin-top:20px; padding:14px 18px;">
+          <div style="font-size:13px; font-weight:700; margin-bottom:6px;">XMLTV EXPORT</div>
+          <div style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">
+            Use this URL in Plex, Emby, Jellyfin, or any other app to import programme data for enabled channels.
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <code id="xmltv-export-url" style="background:var(--surface3); padding:4px 10px; border-radius:4px; font-size:12px; word-break:break-all;"></code>
+            <button class="btn btn-secondary btn-sm" onclick="copyXmltvUrl()" style="white-space:nowrap;">Copy</button>
+          </div>
+        </div>
+
+        <!-- Auto-sync status bar -->
+        <div class="card" style="margin-top:20px; padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+          <div style="font-size:13px; line-height:1.6;">
+            <span style="font-weight:700; color:var(--text);">AUTO-SYNC</span>
+            <span id="epg-auto-sync-info" style="color:var(--text-muted); margin-left:10px;">Loading…</span>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="syncAllEpg(this)" style="white-space:nowrap;">↻ Sync All Now</button>
+        </div>
+
+        <div style="margin-top:12px;">
           <div class="sources-grid" id="epg-sources-list">
             <div style="color:var(--text-faint); padding:12px;">Loading…</div>
           </div>

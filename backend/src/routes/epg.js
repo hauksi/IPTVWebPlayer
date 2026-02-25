@@ -54,6 +54,84 @@ router.get('/schedule', (req, res) => {
 });
 
 /**
+ * GET /api/epg/xmltv
+ * Returns a full XMLTV XML file containing all enabled channels and their stored
+ * programme data. Useful for feeding into Plex, Emby, Jellyfin, etc.
+ */
+router.get('/xmltv', (_req, res) => {
+  try {
+    const channels = db.getChannels({ enabled: true }).filter((ch) => ch.tvg_id);
+
+    if (channels.length === 0) {
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      return res.send('<?xml version="1.0" encoding="UTF-8"?>\n<tv></tv>');
+    }
+
+    // Fetch all stored programmes for enabled channels
+    const tvgIds      = channels.map((ch) => ch.tvg_id);
+    const placeholders = tvgIds.map(() => '?').join(',');
+    const programmes  = db.getDb()
+      .prepare(
+        `SELECT channel_tvg_id, title, description, category, start_time, end_time
+         FROM programmes
+         WHERE channel_tvg_id IN (${placeholders})
+         ORDER BY channel_tvg_id, start_time`
+      )
+      .all(...tvgIds);
+
+    const parts = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE tv SYSTEM "xmltv.dtd">',
+      '<tv generator-info-name="IPTVWebPlayer">',
+    ];
+
+    // <channel> elements
+    for (const ch of channels) {
+      parts.push(`  <channel id="${x(ch.tvg_id)}">`);
+      parts.push(`    <display-name>${x(ch.name)}</display-name>`);
+      if (ch.logo) parts.push(`    <icon src="${x(ch.logo)}" />`);
+      parts.push('  </channel>');
+    }
+
+    // <programme> elements
+    for (const prog of programmes) {
+      parts.push(
+        `  <programme start="${xmltvTime(prog.start_time)}" stop="${xmltvTime(prog.end_time)}" channel="${x(prog.channel_tvg_id)}">`
+      );
+      parts.push(`    <title lang="en">${x(prog.title)}</title>`);
+      if (prog.description) parts.push(`    <desc lang="en">${x(prog.description)}</desc>`);
+      if (prog.category)    parts.push(`    <category lang="en">${x(prog.category)}</category>`);
+      parts.push('  </programme>');
+    }
+
+    parts.push('</tv>');
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="epg.xml"');
+    res.send(parts.join('\n'));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** Convert an ISO-8601 UTC string to XMLTV timestamp format: YYYYMMDDHHmmss +0000 */
+function xmltvTime(isoStr) {
+  const d  = new Date(isoStr);
+  const p  = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}` +
+         `${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())} +0000`;
+}
+
+/** XML-escape a string */
+function x(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
  * GET /api/epg/:channelId
  * Returns { current, next } programme for a specific channel (looked up by its DB id).
  * The channel's tvg_id is used to match against the XMLTV programme data.

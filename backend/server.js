@@ -8,6 +8,7 @@ const morgan = require('morgan');
 const path = require('path');
 
 const { initDb } = require('./src/db');
+const scheduler  = require('./src/scheduler');
 const adminRoutes = require('./src/routes/admin');
 const channelsRoutes = require('./src/routes/channels');
 const { streamRouter, proxyRouter } = require('./src/routes/stream');
@@ -19,6 +20,7 @@ const PORT = process.env.PORT || 3000;
 
 // ── Init ───────────────────────────────────────────────────────────────────────
 initDb();
+scheduler.start();
 
 // ── Middleware ─────────────────────────────────────────────────────────────────
 app.use(cors());
@@ -41,9 +43,11 @@ app.use('/api/epg', epgRoutes);
 // ── HDHomeRun emulation ────────────────────────────────────────────────────────
 app.use('/', hdhrRoutes);
 
-// ── M3U export shortcut ────────────────────────────────────────────────────────
+// ── M3U / XMLTV export shortcuts ───────────────────────────────────────────────
 app.get('/m3u', (req, res) => res.redirect(301, '/api/channels/m3u'));
 app.get('/playlist.m3u', (req, res) => res.redirect(301, '/api/channels/m3u'));
+app.get('/xmltv.xml', (_req, res) => res.redirect(301, '/api/epg/xmltv'));
+app.get('/epg.xml',   (_req, res) => res.redirect(301, '/api/epg/xmltv'));
 
 // ── Catch-all: serve the SPA ───────────────────────────────────────────────────
 app.get('*', (req, res) => {
