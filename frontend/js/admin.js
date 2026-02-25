@@ -47,6 +47,7 @@ function showApp() {
   loadEpgSources();
   loadEpgAutoSync();
   populateXmltvUrl();
+  renderThemeSelector();
 }
 
 function populateXmltvUrl() {
@@ -671,6 +672,51 @@ function formatDate(ts) {
   }
 }
 
+// ── Theme switcher ────────────────────────────────────────────────────────────
+
+const THEME_DEFS = [
+  {
+    id: 'retro',
+    name: 'Retro',
+    desc: 'Cyberpunk 80s terminal',
+    swatches: ['#030409', '#07080f', '#00e8d0', '#ff3366'],
+  },
+  {
+    id: 'winxp',
+    name: 'Windows XP',
+    desc: 'Classic Luna interface',
+    swatches: ['#ece9d8', '#ffffff', '#0054e3', '#3cb100'],
+  },
+  {
+    id: 'modern',
+    name: 'Modern',
+    desc: 'Purple dark mode',
+    swatches: ['#09090b', '#18181b', '#a855f7', '#ec4899'],
+  },
+];
+
+function renderThemeSelector() {
+  const el = document.getElementById('theme-selector');
+  if (!el) return;
+  const current = window.themeManager ? window.themeManager.getTheme() : 'retro';
+  el.innerHTML = THEME_DEFS.map((t) => `
+    <div class="theme-card${t.id === current ? ' is-active' : ''}" onclick="setTheme('${t.id}')">
+      <div class="theme-swatches">
+        ${t.swatches.map((c) => `<span style="background:${c}"></span>`).join('')}
+      </div>
+      <div class="theme-card-name">${esc(t.name)}</div>
+      <div class="theme-card-desc">${esc(t.desc)}</div>
+      ${t.id === current ? '<div class="theme-card-active-label">&#9679; Active</div>' : ''}
+    </div>
+  `).join('');
+}
+
+function setTheme(id) {
+  if (window.themeManager) window.themeManager.applyTheme(id);
+  renderThemeSelector();
+  toast('success', 'Theme changed');
+}
+
 // ── Expose globals needed by inline onclick handlers ───────────────────────────
 window.syncSource             = syncSource;
 window.confirmDeleteSource    = confirmDeleteSource;
@@ -678,6 +724,7 @@ window.syncEpgSource          = syncEpgSource;
 window.confirmDeleteEpgSource = confirmDeleteEpgSource;
 window.syncAllEpg             = syncAllEpg;
 window.copyXmltvUrl           = copyXmltvUrl;
+window.setTheme               = setTheme;
 
 // ── Start ──────────────────────────────────────────────────────────────────────
 boot();

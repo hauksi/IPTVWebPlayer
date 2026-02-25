@@ -6,8 +6,9 @@
   <title>IPTV Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/main.css">
+  <script src="/js/theme.js"></script>
 </head>
 <body>
 
@@ -260,6 +261,15 @@
           </div>
           <button type="submit" class="btn btn-primary mt-1">Update Password</button>
         </form>
+      </div>
+
+      <!-- Appearance -->
+      <div style="margin-top:40px; padding-top:28px; border-top:1px solid var(--border);">
+        <h2 style="font-size:18px; font-weight:700; margin-bottom:6px;">Appearance</h2>
+        <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">
+          Choose a theme for the interface. Saved in your browser.
+        </p>
+        <div class="theme-grid" id="theme-selector"></div>
       </div>
     </section>
 
