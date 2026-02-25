@@ -14,8 +14,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:-change-me-jwt-secret}
       PROXY_SECRET: ${PROXY_SECRET:-change-me-proxy-secret}
       ADMIN_TOKEN_EXPIRY: ${ADMIN_TOKEN_EXPIRY:-24h}
+      EPG_SYNC_INTERVAL_HOURS: ${EPG_SYNC_INTERVAL_HOURS:-12}
     volumes:
-      # Persist SQLite database and uploaded M3U files
+      # ── Source code (bind-mounted from host) ──────────────────────────────────
+      # Mounts src/ and server.js individually so the container's node_modules
+      # (installed during image build) are left intact — no npm install needed.
+      - ./backend/src:/app/backend/src
+      - ./backend/server.js:/app/backend/server.js
+      - ./frontend:/app/frontend
+      # ── Persistent data ───────────────────────────────────────────────────────
       - iptv_data:/app/data
       - iptv_uploads:/app/uploads
 
