@@ -107,6 +107,13 @@ async function sendProxied(targetUrl, req, res) {
   }
 }
 
+// ── Active viewer tracking ────────────────────────────────────────────────────
+// In-memory map of channelId → active connection count.
+// Each GET /api/stream/:channelId connection increments on open and decrements
+// on client disconnect, giving other clients a real-time viewer count.
+
+const activeStreams = new Map();
+
 // ── Stream router ─────────────────────────────────────────────────────────────
 // Mounted at /api/stream — note: no /proxy route here to avoid :channelId clash
 
@@ -142,11 +149,26 @@ streamRouter.get('/:channelId/type', async (req, res) => {
   }
 });
 
+streamRouter.get('/:channelId/viewers', (req, res) => {
+  const id = Number(req.params.channelId);
+  const count = activeStreams.get(id) || 0;
+  res.json({ count });
+});
+
 streamRouter.get('/:channelId', async (req, res) => {
   const channel = db.getChannel(req.params.channelId);
   if (!channel || !channel.enabled) {
     return res.status(404).json({ error: 'Channel not found or not available' });
   }
+
+  const id = Number(req.params.channelId);
+  activeStreams.set(id, (activeStreams.get(id) || 0) + 1);
+  res.on('close', () => {
+    const n = (activeStreams.get(id) || 1) - 1;
+    if (n <= 0) activeStreams.delete(id);
+    else activeStreams.set(id, n);
+  });
+
   try {
     await sendProxied(channel.stream_url, req, res);
   } catch (err) {

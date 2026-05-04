@@ -1272,3 +1272,54 @@ button.is-loading { pointer-events: none; opacity: 0.7; }
   font-size: 10px; color: var(--accent);
   margin-top: 6px; text-transform: uppercase; letter-spacing: 0.08em;
 }
+
+/* ── Join stream dialog ──────────────────────────────────────────────────────── */
+.join-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgba(0,0,0,0.75);
+  display: flex; align-items: center; justify-content: center;
+}
+.join-overlay.hidden { display: none; }
+.join-dialog {
+  background: var(--surface2);
+  border: 1px solid var(--accent);
+  box-shadow: var(--glow);
+  padding: 32px 28px;
+  min-width: 320px; max-width: 420px;
+  text-align: center;
+  font-family: var(--font-body);
+}
+.join-dialog-icon {
+  color: var(--accent); font-size: 22px; letter-spacing: 4px;
+  margin-bottom: 12px;
+}
+.join-dialog-title {
+  color: var(--accent); font-size: 18px; letter-spacing: 0.12em;
+  margin-bottom: 16px;
+}
+.join-dialog-body {
+  color: var(--text); font-size: 13px; line-height: 1.6;
+  margin-bottom: 24px;
+}
+.join-dialog-buttons {
+  display: flex; gap: 12px; justify-content: center;
+}
+.join-btn {
+  flex: 1; padding: 10px 0;
+  border: 1px solid var(--border);
+  background: var(--surface3);
+  color: var(--text);
+  font-family: var(--font-body); font-size: 13px; letter-spacing: 0.08em;
+  cursor: pointer; text-transform: uppercase;
+  transition: border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.join-btn-yes {
+  border-color: var(--accent); color: var(--accent);
+}
+.join-btn-yes:hover {
+  background: var(--accent); color: var(--bg);
+  box-shadow: var(--glow-sm);
+}
+.join-btn-no:hover {
+  border-color: var(--accent2); color: var(--accent2);
+}

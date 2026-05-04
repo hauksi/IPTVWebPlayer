@@ -249,8 +249,44 @@ function channelItemHtml(ch, num) {
     </div>`;
 }
 
+// ── Join-stream dialog ─────────────────────────────────────────────────────────
+function showJoinDialog(channelName, count) {
+  return new Promise((resolve) => {
+    const overlay = document.getElementById('join-overlay');
+    const body    = document.getElementById('join-dialog-body');
+    const btnYes  = document.getElementById('join-btn-yes');
+    const btnNo   = document.getElementById('join-btn-no');
+
+    const plural = count === 1 ? '1 viewer is' : `${count} viewers are`;
+    body.textContent = `${plural} already watching ${channelName.toUpperCase()}. Would you like to join their stream?`;
+    overlay.classList.remove('hidden');
+
+    function finish(result) {
+      overlay.classList.add('hidden');
+      btnYes.removeEventListener('click', onYes);
+      btnNo.removeEventListener('click', onNo);
+      resolve(result);
+    }
+    function onYes() { finish(true); }
+    function onNo()  { finish(false); }
+    btnYes.addEventListener('click', onYes);
+    btnNo.addEventListener('click', onNo);
+  });
+}
+
 // ── Playback ───────────────────────────────────────────────────────────────────
 async function playChannel(ch) {
+  try {
+    const vRes = await fetch(`/api/stream/${ch.id}/viewers`);
+    if (vRes.ok) {
+      const { count } = await vRes.json();
+      if (count > 0) {
+        const join = await showJoinDialog(ch.name, count);
+        if (!join) return;
+      }
+    }
+  } catch { /* viewer check is best-effort */ }
+
   currentChannelId = ch.id;
   renderChannelList();
 
