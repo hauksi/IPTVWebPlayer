@@ -108,11 +108,32 @@ async function sendProxied(targetUrl, req, res) {
 }
 
 // ── Active viewer tracking ────────────────────────────────────────────────────
-// In-memory map of channelId → active connection count.
-// Each GET /api/stream/:channelId connection increments on open and decrements
-// on client disconnect, giving other clients a real-time viewer count.
-
+// In-memory map of channelId → active connection count for non-web players (VLC, etc.)
 const activeStreams = new Map();
+
+// In-memory map of channelId → Map(sessionId -> lastSeenTimestamp) for web players
+const activeSessions = new Map();
+
+function getActiveViewerCount(channelId, excludeSessionId = null) {
+  const id = Number(channelId);
+  let webCount = 0;
+
+  if (activeSessions.has(id)) {
+    const sessions = activeSessions.get(id);
+    const now = Date.now();
+    const expiryTime = 15000; // 15 seconds expiry
+    for (const [sessId, lastSeen] of sessions.entries()) {
+      if (now - lastSeen > expiryTime) {
+        sessions.delete(sessId);
+      } else if (sessId !== excludeSessionId) {
+        webCount++;
+      }
+    }
+  }
+
+  const externalCount = activeStreams.get(id) || 0;
+  return webCount + externalCount;
+}
 
 // ── Stream router ─────────────────────────────────────────────────────────────
 // Mounted at /api/stream — note: no /proxy route here to avoid :channelId clash
@@ -151,8 +172,32 @@ streamRouter.get('/:channelId/type', async (req, res) => {
 
 streamRouter.get('/:channelId/viewers', (req, res) => {
   const id = Number(req.params.channelId);
-  const count = activeStreams.get(id) || 0;
+  const excludeSessionId = req.query.excludeSessionId || null;
+  const count = getActiveViewerCount(id, excludeSessionId);
   res.json({ count });
+});
+
+streamRouter.post('/:channelId/heartbeat', (req, res) => {
+  const channelId = Number(req.params.channelId);
+  const { sessionId } = req.body;
+  if (!sessionId) {
+    return res.status(400).json({ error: 'Missing sessionId' });
+  }
+
+  if (!activeSessions.has(channelId)) {
+    activeSessions.set(channelId, new Map());
+  }
+  activeSessions.get(channelId).set(sessionId, Date.now());
+  res.json({ success: true, count: getActiveViewerCount(channelId, sessionId) });
+});
+
+streamRouter.delete('/:channelId/heartbeat', (req, res) => {
+  const channelId = Number(req.params.channelId);
+  const sessionId = req.body.sessionId || req.query.sessionId;
+  if (sessionId && activeSessions.has(channelId)) {
+    activeSessions.get(channelId).delete(sessionId);
+  }
+  res.json({ success: true });
 });
 
 streamRouter.get('/:channelId', async (req, res) => {
@@ -162,12 +207,17 @@ streamRouter.get('/:channelId', async (req, res) => {
   }
 
   const id = Number(req.params.channelId);
-  activeStreams.set(id, (activeStreams.get(id) || 0) + 1);
-  res.on('close', () => {
-    const n = (activeStreams.get(id) || 1) - 1;
-    if (n <= 0) activeStreams.delete(id);
-    else activeStreams.set(id, n);
-  });
+  const sessionId = req.query.sessionId;
+
+  // Only track in activeStreams if no sessionId is provided (i.e. external VLC player)
+  if (!sessionId) {
+    activeStreams.set(id, (activeStreams.get(id) || 0) + 1);
+    res.on('close', () => {
+      const n = (activeStreams.get(id) || 1) - 1;
+      if (n <= 0) activeStreams.delete(id);
+      else activeStreams.set(id, n);
+    });
+  }
 
   try {
     await sendProxied(channel.stream_url, req, res);

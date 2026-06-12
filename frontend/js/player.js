@@ -9,6 +9,17 @@ let epgTimer = null;
 let epgRefreshTimer = null;
 let favorites = new Set(JSON.parse(localStorage.getItem('iptv-favorites') || '[]'));
 
+// Session tracking to identify this unique player tab & send heartbeats
+const MY_SESSION_ID = (() => {
+  let id = sessionStorage.getItem('iptv-session-id');
+  if (!id) {
+    id = 'sess-' + Math.random().toString(36).substr(2, 9) + '-' + Date.now().toString(36);
+    sessionStorage.setItem('iptv-session-id', id);
+  }
+  return id;
+})();
+let heartbeatInterval = null;
+
 // ── Elements ───────────────────────────────────────────────────────────────────
 const videoEl          = document.getElementById('video-player');
 const channelListEl    = document.getElementById('channel-list');
@@ -275,9 +286,38 @@ function showJoinDialog(channelName, count) {
 }
 
 // ── Playback ───────────────────────────────────────────────────────────────────
+function sendHeartbeat(channelId) {
+  fetch(`/api/stream/${channelId}/heartbeat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId: MY_SESSION_ID })
+  }).catch(() => {});
+}
+
+function startHeartbeat(channelId) {
+  stopHeartbeat(channelId);
+  sendHeartbeat(channelId);
+  heartbeatInterval = setInterval(() => sendHeartbeat(channelId), 10000); // Heartbeat every 10s
+}
+
+function stopHeartbeat(channelId) {
+  if (heartbeatInterval) {
+    clearInterval(heartbeatInterval);
+    heartbeatInterval = null;
+  }
+  if (channelId) {
+    navigator.sendBeacon(`/api/stream/${channelId}/heartbeat?sessionId=${MY_SESSION_ID}&_method=DELETE`);
+    fetch(`/api/stream/${channelId}/heartbeat`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: MY_SESSION_ID })
+    }).catch(() => {});
+  }
+}
+
 async function playChannel(ch) {
   try {
-    const vRes = await fetch(`/api/stream/${ch.id}/viewers`);
+    const vRes = await fetch(`/api/stream/${ch.id}/viewers?excludeSessionId=${MY_SESSION_ID}`);
     if (vRes.ok) {
       const { count } = await vRes.json();
       if (count > 0) {
@@ -287,10 +327,17 @@ async function playChannel(ch) {
     }
   } catch { /* viewer check is best-effort */ }
 
+  const oldChannelId = currentChannelId;
   currentChannelId = ch.id;
   renderChannelList();
 
-  const streamUrl = `/api/stream/${ch.id}`;
+  // Manage heartbeat transition
+  if (oldChannelId && oldChannelId !== currentChannelId) {
+    stopHeartbeat(oldChannelId);
+  }
+  startHeartbeat(currentChannelId);
+
+  const streamUrl = `/api/stream/${ch.id}?sessionId=${MY_SESSION_ID}`;
 
   playerOverlayEl.classList.add('hidden');
   loadingOverlayEl.classList.remove('hidden');
@@ -379,7 +426,17 @@ function destroyPlayer() {
   if (mpegtsPlayer) { mpegtsPlayer.destroy(); mpegtsPlayer = null; }
   videoEl.removeAttribute('src');
   videoEl.load();
+  if (currentChannelId) {
+    stopHeartbeat(currentChannelId);
+  }
 }
+
+// Keep a handler for page unload, to clean up heartbeats immediately on tab close
+window.addEventListener('beforeunload', () => {
+  if (currentChannelId) {
+    stopHeartbeat(currentChannelId);
+  }
+});
 
 // ── EPG ────────────────────────────────────────────────────────────────────────
 async function loadEpg(channelId) {
