@@ -236,9 +236,10 @@ router.post('/epg/sources/:id/sync', requireAuth, async (req, res) => {
     const { programmes } = parseXmltv(content);
     db.replaceProgrammes(source.id, programmes);
     db.updateEpgSourceSynced(source.id, programmes.length);
+    console.log(`[EPG Sync] ✓ "${source.name}" — ${programmes.length} programmes synced`);
     res.json({ message: `Synced ${programmes.length} programmes`, count: programmes.length });
   } catch (err) {
-    console.error('EPG sync error:', err.message);
+    console.error(`[EPG Sync] ✗ "${source.name}" — ${err.message}`);
     res.status(500).json({ error: `Failed to sync EPG: ${err.message}` });
   }
 });

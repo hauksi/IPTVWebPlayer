@@ -31,6 +31,9 @@ const parser = new XMLParser({
   isArray: (name) => ALWAYS_ARRAY.has(name),
   parseAttributeValue: false,
   trimValues: true,
+  // The default entityExpansionLimit (1000) is too low for many EPG files
+  // that contain many XML entities (e.g. &amp;, &lt;, &gt; in descriptions)
+  entityExpansionLimit: 10000,
 });
 
 /**
@@ -72,6 +75,7 @@ function parseXmltv(content, windowStart = null, windowEnd = null) {
   try {
     parsed = parser.parse(content);
   } catch (err) {
+    console.error('[XMLTV Parser] Parse error:', err.message);
     throw new Error('Failed to parse XMLTV XML: ' + err.message);
   }
 
