@@ -2,6 +2,22 @@
 
 const { XMLParser } = require('fast-xml-parser');
 
+// ── Configuration ──────────────────────────────────────────────────────────────
+// Maximum number of lines allowed in an XMLTV file before rejecting it.
+// Prevents memory exhaustion and parser timeouts on large EPG files.
+// Override with the XMLTV_MAX_LINES environment variable.
+const MAX_LINES = (() => {
+  const raw = process.env.XMLTV_MAX_LINES;
+  if (raw) {
+    const n = parseInt(raw, 10);
+    if (!Number.isFinite(n) || n < 1) {
+      throw new Error('XMLTV_MAX_LINES must be a positive integer');
+    }
+    return n;
+  }
+  return 50000; // sensible default: covers most real-world EPG files
+})();
+
 // ── Parser config ──────────────────────────────────────────────────────────────
 // Always treat these tags as arrays even when there's only one element
 const ALWAYS_ARRAY = new Set([
@@ -28,6 +44,26 @@ const parser = new XMLParser({
  * Only programmes that start before `windowEnd` are returned.
  */
 function parseXmltv(content, windowStart = null, windowEnd = null) {
+  // ── Enforce maximum line count ──────────────────────────────────────────────
+  // This prevents memory exhaustion and parser hangs on very large XMLTV files.
+  // Uses indexOf in a loop — avoids allocating a full array, and indexOf is
+  // implemented in V8 C++ for fast scanning of large strings.
+  const maxLines = MAX_LINES;
+  let lineCount = 0;
+  let idx = -1;
+  while ((idx = content.indexOf('\n', idx + 1)) !== -1) {
+    lineCount++;
+    if (lineCount > maxLines) {
+      throw new Error(
+        `XMLTV file is too large: ${lineCount.toLocaleString()} lines (max ${maxLines.toLocaleString()}). ` +
+        `Reduce the EPG data or increase the limit by setting XMLTV_MAX_LINES.`
+      );
+    }
+  }
+  if (content.length > 0 && content.charCodeAt(content.length - 1) !== 10) {
+    lineCount++; // count the last line if it doesn't end with '\n'
+  }
+
   const now = new Date();
   const from = windowStart ?? new Date(now.getTime() - 24 * 60 * 60 * 1000); // -24h
   const to   = windowEnd   ?? new Date(now.getTime() + 7  * 24 * 60 * 60 * 1000); // +7d
