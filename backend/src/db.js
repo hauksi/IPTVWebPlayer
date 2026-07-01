@@ -45,6 +45,7 @@ function initDb() {
       group_title TEXT DEFAULT '',
       stream_url TEXT NOT NULL,
       enabled INTEGER DEFAULT 0,
+      tvg_id_override TEXT DEFAULT '',
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(source_id, stream_url)
     );
@@ -73,7 +74,8 @@ function initDb() {
       description TEXT DEFAULT '',
       category TEXT DEFAULT '',
       start_time TEXT NOT NULL,
-      end_time TEXT NOT NULL
+      end_time TEXT NOT NULL,
+      UNIQUE(epg_source_id, channel_tvg_id, start_time)
     );
 
     CREATE INDEX IF NOT EXISTS idx_programmes_channel_time
@@ -92,6 +94,14 @@ function initDb() {
     console.log('  Password: admin123');
     console.log('Change the password after first login!');
     console.log('='.repeat(50) + '\n');
+  }
+
+  // ── Migrations ────────────────────────────────────────────────────────────────
+  // Add tvg_id_override column if it doesn't exist (migration for existing DBs)
+  const cols = database.pragma('table_info(channels)').map((c) => c.name);
+  if (!cols.includes('tvg_id_override')) {
+    database.exec(`ALTER TABLE channels ADD COLUMN tvg_id_override TEXT DEFAULT ''`);
+    console.log('[DB] Migrated: added tvg_id_override column to channels');
   }
 }
 
@@ -183,6 +193,11 @@ function setChannelEnabled(id, enabled) {
   getDb().prepare('UPDATE channels SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
 }
 
+// #6 — set/clear a manual tvg_id override for a channel
+function setChannelTvgIdOverride(id, override) {
+  getDb().prepare('UPDATE channels SET tvg_id_override = ? WHERE id = ?').run(override || '', id);
+}
+
 function setChannelsEnabledByGroup(sourceId, groupTitle, enabled) {
   getDb()
     .prepare('UPDATE channels SET enabled = ? WHERE source_id = ? AND group_title = ?')
@@ -238,18 +253,42 @@ function updateEpgSourceSynced(id, programmeCount) {
 
 // ── Programme operations ───────────────────────────────────────────────────────
 
+/**
+ * #7 Smart upsert: insert new programmes and update changed ones.
+ * Stale programmes (in DB but absent from the new feed) are deleted.
+ * This avoids a full delete+reinsert gap during large EPG syncs.
+ */
 function replaceProgrammes(epgSourceId, programmes) {
   const database = getDb();
-  const del = database.prepare('DELETE FROM programmes WHERE epg_source_id = ?');
-  const ins = database.prepare(
-    `INSERT INTO programmes (epg_source_id, channel_tvg_id, title, description, category, start_time, end_time)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  );
+
+  const upsert = database.prepare(`
+    INSERT INTO programmes (epg_source_id, channel_tvg_id, title, description, category, start_time, end_time)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(epg_source_id, channel_tvg_id, start_time) DO UPDATE SET
+      title       = excluded.title,
+      description = excluded.description,
+      category    = excluded.category,
+      end_time    = excluded.end_time
+  `);
+
+  // Build a set of canonical keys from the new feed to detect stale rows
+  const newKeys = new Set(programmes.map((p) => `${p.channelId}|${p.startTime}`));
 
   const run = database.transaction((rows) => {
-    del.run(epgSourceId);
     for (const p of rows) {
-      ins.run(epgSourceId, p.channelId, p.title, p.description, p.category, p.startTime, p.endTime);
+      upsert.run(epgSourceId, p.channelId, p.title, p.description, p.category, p.startTime, p.endTime);
+    }
+    // Delete programmes that no longer exist in the new feed for this source
+    const existing = database
+      .prepare('SELECT channel_tvg_id, start_time FROM programmes WHERE epg_source_id = ?')
+      .all(epgSourceId);
+    const delStmt = database.prepare(
+      'DELETE FROM programmes WHERE epg_source_id = ? AND channel_tvg_id = ? AND start_time = ?'
+    );
+    for (const row of existing) {
+      if (!newKeys.has(`${row.channel_tvg_id}|${row.start_time}`)) {
+        delStmt.run(epgSourceId, row.channel_tvg_id, row.start_time);
+      }
     }
   });
 
@@ -257,12 +296,18 @@ function replaceProgrammes(epgSourceId, programmes) {
 }
 
 /**
- * Get current and next programme for a channel by tvg_id.
- * Returns { current, next } where each is a programme row or null.
+ * Get current and next programme for a channel by its DB id.
+ * Uses tvg_id_override if set, otherwise falls back to tvg_id. (#6)
  */
-function getProgrammesForChannel(tvgId) {
+function getProgrammesForChannel(channelId) {
+  const channel = getDb().prepare('SELECT tvg_id, tvg_id_override FROM channels WHERE id = ?').get(channelId);
+  if (!channel) return { current: null, next: null };
+  const tvgId = (channel.tvg_id_override && channel.tvg_id_override.trim())
+    ? channel.tvg_id_override.trim()
+    : channel.tvg_id;
+  if (!tvgId) return { current: null, next: null };
+
   const now = new Date().toISOString();
-  // Fetch the next 2 programmes that haven't ended yet
   const rows = getDb()
     .prepare(
       `SELECT * FROM programmes
@@ -338,6 +383,7 @@ module.exports = {
   getChannel,
   upsertChannel,
   setChannelEnabled,
+  setChannelTvgIdOverride,
   setChannelsEnabledByGroup,
   setAllChannelsEnabled,
   getGroups,

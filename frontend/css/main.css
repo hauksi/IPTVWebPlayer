@@ -1323,3 +1323,80 @@ button.is-loading { pointer-events: none; opacity: 0.7; }
 .join-btn-no:hover {
   border-color: var(--accent2); color: var(--accent2);
 }
+
+/* ── #12 PiP button ─────────────────────────────────────────────────────────── */
+.pip-btn {
+  padding: 4px 8px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, box-shadow 0.15s;
+  flex-shrink: 0;
+}
+.pip-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: var(--glow-sm);
+}
+
+/* ── #14 Viewer badge ───────────────────────────────────────────────────────── */
+.ch-viewer-badge {
+  font-size: 10px;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-right: 2px;
+  opacity: 0.85;
+}
+
+/* ── #17 tvg-id inline edit ─────────────────────────────────────────────────── */
+.tvg-id-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tvg-id-input {
+  width: 160px;
+  background: var(--surface3);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: var(--radius);
+  transition: border-color 0.15s;
+}
+.tvg-id-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.tvg-id-input::placeholder {
+  color: var(--text-faint);
+}
+
+/* ── #18 Guide day navigation ───────────────────────────────────────────────── */
+.guide-day-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 16px;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.guide-day-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.guide-day-label {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  white-space: nowrap;
+  min-width: 70px;
+  text-align: center;
+}

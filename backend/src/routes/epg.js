@@ -20,16 +20,23 @@ router.get('/now', (_req, res) => {
 });
 
 /**
- * GET /api/epg/schedule?hours=4
- * Returns programmes for the next N hours (default 4, max 12).
- * Groups by channel_tvg_id. Used by the EPG guide page.
+ * GET /api/epg/schedule?hours=4&dayOffset=0
+ * Returns programmes for N hours starting from the chosen day offset.
+ * dayOffset=0 (default) = today, +1 = tomorrow, -1 = yesterday.
+ * hours capped at 24 per request.
  */
 router.get('/schedule', (req, res) => {
-  const hours = Math.min(Math.max(parseInt(req.query.hours) || 4, 1), 12);
-  const now = new Date();
-  // Include programmes already running (started up to 6h ago) through end of window
-  const windowStart = new Date(now.getTime() - 6 * 3600 * 1000).toISOString();
-  const windowEnd   = new Date(now.getTime() + hours * 3600 * 1000).toISOString();
+  const hours      = Math.min(Math.max(parseInt(req.query.hours) || 4, 1), 24); // #18 raised cap to 24
+  const dayOffset  = Math.max(-7, Math.min(7, parseInt(req.query.dayOffset) || 0)); // #18
+  const now        = new Date();
+
+  // Shift base time by dayOffset days
+  const baseTime   = new Date(now.getTime() + dayOffset * 24 * 3600 * 1000);
+
+  // When viewing today include programmes already running (started up to 6h ago)
+  const lookback   = dayOffset === 0 ? 6 : 0;
+  const windowStart = new Date(baseTime.getTime() - lookback * 3600 * 1000).toISOString();
+  const windowEnd   = new Date(baseTime.getTime() + hours  * 3600 * 1000).toISOString();
 
   try {
     const rows = db.getDb()
@@ -140,11 +147,11 @@ router.get('/:channelId', (req, res) => {
   const channel = db.getChannel(req.params.channelId);
   if (!channel) return res.status(404).json({ error: 'Channel not found' });
 
-  const tvgId = channel.tvg_id;
+  const tvgId = channel.tvg_id_override || channel.tvg_id;
   if (!tvgId) return res.json({ current: null, next: null });
 
   try {
-    const data = db.getProgrammesForChannel(tvgId);
+    const data = db.getProgrammesForChannel(req.params.channelId);
     res.json(data);
   } catch (err) {
     res.status(500).json({ error: err.message });
