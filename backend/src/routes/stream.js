@@ -114,6 +114,11 @@ const activeStreams = new Map();
 // In-memory map of channelId → Map(sessionId -> lastSeenTimestamp) for web players
 const activeSessions = new Map();
 
+// #11 — Stream type cache: channelId → { streamType, contentType, cachedAt }
+// Avoids an extra upstream probe on every channel switch.
+const streamTypeCache = new Map();
+const STREAM_TYPE_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
 function getActiveViewerCount(channelId, excludeSessionId = null) {
   const id = Number(channelId);
   let webCount = 0;
@@ -152,10 +157,17 @@ streamRouter.get('/:channelId/type', async (req, res) => {
     return res.status(404).json({ error: 'Channel not found or not available' });
   }
 
+  const id = Number(req.params.channelId);
+
+  // #11 — Return cached result if still fresh
+  const cached = streamTypeCache.get(id);
+  if (cached && (Date.now() - cached.cachedAt) < STREAM_TYPE_CACHE_TTL_MS) {
+    return res.json({ streamType: cached.streamType, contentType: cached.contentType, cached: true });
+  }
+
   try {
     const upstream = await fetchUpstream(channel.stream_url, {});
     const contentType = (upstream.headers['content-type'] || '').toLowerCase();
-    // Immediately abort — we only needed the headers
     upstream.destroy();
 
     const isHls =
@@ -163,10 +175,14 @@ streamRouter.get('/:channelId/type', async (req, res) => {
       contentType.includes('x-mpegurl') ||
       channel.stream_url.includes('.m3u8');
 
-    res.json({ streamType: isHls ? 'hls' : 'mpegts', contentType });
+    const result = { streamType: isHls ? 'hls' : 'mpegts', contentType };
+    streamTypeCache.set(id, { ...result, cachedAt: Date.now() });
+    res.json(result);
   } catch {
     // If probe fails, default to mpegts (most common for Xtream Codes providers)
-    res.json({ streamType: 'mpegts', contentType: 'unknown' });
+    const fallback = { streamType: 'mpegts', contentType: 'unknown' };
+    streamTypeCache.set(id, { ...fallback, cachedAt: Date.now() });
+    res.json(fallback);
   }
 });
 

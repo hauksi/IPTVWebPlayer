@@ -88,6 +88,8 @@
         <div id="now-playing-group" class="now-playing-group"></div>
       </div>
       <span class="live-badge hidden" id="live-badge">LIVE</span>
+      <!-- #12 PiP button -->
+      <button id="pip-btn" class="pip-btn hidden" title="Picture in Picture (P)" onclick="togglePiP()">&#8689;</button>
       <!-- EPG: current programme info -->
       <div class="epg-bar" id="epg-bar" style="display:none;">
         <div class="epg-current">
@@ -116,19 +118,6 @@
 
 <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
 <div id="toast-container"></div>
-
-<!-- Join stream dialog -->
-<div class="join-overlay hidden" id="join-overlay">
-  <div class="join-dialog">
-    <div class="join-dialog-icon">&#9654;&#9654;</div>
-    <div class="join-dialog-title">STREAM IN PROGRESS</div>
-    <div class="join-dialog-body" id="join-dialog-body"></div>
-    <div class="join-dialog-buttons">
-      <button class="join-btn join-btn-yes" id="join-btn-yes">JOIN STREAM</button>
-      <button class="join-btn join-btn-no" id="join-btn-no">CANCEL</button>
-    </div>
-  </div>
-</div>
 
 <script src="/js/player.js"></script>
 </body>

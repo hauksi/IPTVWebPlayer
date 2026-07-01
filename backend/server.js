@@ -5,10 +5,12 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
+const compression = require('compression');
 const path = require('path');
 
 const { initDb } = require('./src/db');
-const scheduler  = require('./src/scheduler');
+const scheduler    = require('./src/scheduler');
+const m3uScheduler = require('./src/m3uScheduler'); // #16
 const adminRoutes = require('./src/routes/admin');
 const channelsRoutes = require('./src/routes/channels');
 const { streamRouter, proxyRouter } = require('./src/routes/stream');
@@ -21,10 +23,12 @@ const PORT = process.env.PORT || 3000;
 // ── Init ───────────────────────────────────────────────────────────────────────
 initDb();
 scheduler.start();
+m3uScheduler.start(); // #16
 
 // ── Middleware ─────────────────────────────────────────────────────────────────
 app.use(cors());
-app.use(morgan('dev'));
+app.use(compression()); // #19 gzip/deflate compression
+app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev')); // #21
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -48,6 +52,12 @@ app.get('/m3u', (req, res) => res.redirect(301, '/api/channels/m3u'));
 app.get('/playlist.m3u', (req, res) => res.redirect(301, '/api/channels/m3u'));
 app.get('/xmltv.xml', (_req, res) => res.redirect(301, '/api/epg/xmltv'));
 app.get('/epg.xml',   (_req, res) => res.redirect(301, '/api/epg/xmltv'));
+
+// ── Health check #22 ──────────────────────────────────────────────────────────
+const _startTime = Date.now();
+app.get('/healthz', (_req, res) => {
+  res.json({ status: 'ok', uptime: Math.floor((Date.now() - _startTime) / 1000) });
+});
 
 // ── Catch-all: serve the SPA ───────────────────────────────────────────────────
 app.get('*', (req, res) => {

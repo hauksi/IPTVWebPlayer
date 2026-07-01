@@ -21,11 +21,17 @@
     <span class="guide-time-now" id="guide-clock"></span>
     <div class="guide-controls">
       <button class="guide-now-btn" id="guide-now-btn">&#9654; NOW</button>
+      <!-- #18 day navigation -->
+      <button class="guide-day-btn" id="guide-prev-day" title="Previous day">&#8249;</button>
+      <span class="guide-day-label" id="guide-day-label">TODAY</span>
+      <button class="guide-day-btn" id="guide-next-day" title="Next day">&#8250;</button>
       <select id="guide-hours" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:11px;padding:4px 8px;text-transform:uppercase;letter-spacing:0.06em;">
         <option value="2">2 HRS</option>
         <option value="4" selected>4 HRS</option>
         <option value="6">6 HRS</option>
         <option value="8">8 HRS</option>
+        <option value="12">12 HRS</option>
+        <option value="24">24 HRS</option>
       </select>
       <a class="guide-back" href="/">&#9664; PLAYER</a>
     </div>

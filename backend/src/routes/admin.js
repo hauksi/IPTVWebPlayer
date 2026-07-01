@@ -11,7 +11,8 @@ const db = require('../db');
 const { parseM3u } = require('../m3uParser');
 const { parseXmltv } = require('../xmltvParser');
 const { fetchText } = require('../utils/fetch');
-const scheduler = require('../scheduler');
+const scheduler    = require('../scheduler');
+const m3uScheduler = require('../m3uScheduler'); // #16
 
 const router = express.Router();
 
@@ -185,6 +186,16 @@ router.put('/channels/:id/enabled', requireAuth, (req, res) => {
   res.json({ id: channel.id, enabled });
 });
 
+// #6 — Set/clear tvg-id override for a channel
+router.put('/channels/:id/tvg-id-override', requireAuth, (req, res) => {
+  const channel = db.getChannel(req.params.id);
+  if (!channel) return res.status(404).json({ error: 'Channel not found' });
+
+  const override = typeof req.body.tvgIdOverride === 'string' ? req.body.tvgIdOverride.trim() : '';
+  db.setChannelTvgIdOverride(req.params.id, override);
+  res.json({ id: channel.id, tvgIdOverride: override });
+});
+
 // Bulk toggle by group
 router.put('/channels/bulk/group', requireAuth, (req, res) => {
   const { sourceId, group, enabled } = req.body;
@@ -254,6 +265,17 @@ router.post('/epg/sources/sync-all', requireAuth, async (_req, res) => {
   // Kick off the sync in the background — don't await so the HTTP response is immediate
   scheduler.syncAll().catch((err) => console.error('[sync-all]', err.message));
   res.json({ message: 'Sync started for all EPG sources' });
+});
+
+// ── M3U auto-sync info & manual sync-all (#16) ────────────────────────────────
+
+router.get('/sources/auto-sync', requireAuth, (_req, res) => {
+  res.json(m3uScheduler.getInfo());
+});
+
+router.post('/sources/sync-all', requireAuth, async (_req, res) => {
+  m3uScheduler.syncAll().catch((err) => console.error('[m3u-sync-all]', err.message));
+  res.json({ message: 'M3U auto-sync started for all URL sources' });
 });
 
 module.exports = router;

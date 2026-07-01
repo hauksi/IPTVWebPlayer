@@ -13,6 +13,8 @@ let allWithEpg  = [];   // full list of channels with EPG, before filtering
 let gridStart   = null; // Date: left edge of rendered grid
 let clockTimer  = null;
 let nowLineTimer = null;
+// #18 — day offset: 0 = today, -1 = yesterday, +1 = tomorrow, etc.
+let dayOffset   = 0;
 
 // ── Elements ───────────────────────────────────────────────────────────────────
 const gridWrap       = document.getElementById('guide-grid-wrap');
@@ -24,18 +26,37 @@ const popup          = document.getElementById('guide-popup');
 const searchInput    = document.getElementById('guide-search');
 const catFilter      = document.getElementById('guide-cat-filter');
 const filterCountEl  = document.getElementById('guide-filter-count');
+// #18 day nav elements
+const prevDayBtn     = document.getElementById('guide-prev-day');
+const nextDayBtn     = document.getElementById('guide-next-day');
+const dayLabelEl     = document.getElementById('guide-day-label');
 
 // ── Init ───────────────────────────────────────────────────────────────────────
 async function init() {
   updateClock();
   clockTimer = setInterval(updateClock, 1000);
 
-  nowBtn.addEventListener('click', scrollToNow);
+  nowBtn.addEventListener('click', () => { dayOffset = 0; updateDayLabel(); loadGuide(); });
   hoursSelect.addEventListener('change', loadGuide);
   searchInput.addEventListener('input', reRenderGrid);
   catFilter.addEventListener('change', reRenderGrid);
 
+  // #18 — day navigation
+  prevDayBtn.addEventListener('click', () => { dayOffset--; updateDayLabel(); loadGuide(); });
+  nextDayBtn.addEventListener('click', () => { dayOffset++; updateDayLabel(); loadGuide(); });
+  updateDayLabel();
+
   await loadGuide();
+}
+
+// #18 — update the day label between the nav buttons
+function updateDayLabel() {
+  if (dayOffset === 0) { dayLabelEl.textContent = 'TODAY'; return; }
+  if (dayOffset === 1) { dayLabelEl.textContent = 'TOMORROW'; return; }
+  if (dayOffset === -1) { dayLabelEl.textContent = 'YESTERDAY'; return; }
+  const d = new Date();
+  d.setDate(d.getDate() + dayOffset);
+  dayLabelEl.textContent = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
 }
 
 function updateClock() {
@@ -52,7 +73,8 @@ async function loadGuide() {
   try {
     const [chRes, schRes] = await Promise.all([
       fetch('/api/channels'),
-      fetch(`/api/epg/schedule?hours=${hours}`),
+      // #18 pass dayOffset so the backend fetches the right window
+      fetch(`/api/epg/schedule?hours=${hours}&dayOffset=${dayOffset}`),
     ]);
     if (!chRes.ok)  throw new Error('Failed to load channels');
     if (!schRes.ok) throw new Error('Failed to load schedule');
@@ -118,9 +140,17 @@ function reRenderGrid() {
 
 // ── Render grid ────────────────────────────────────────────────────────────────
 function renderGrid(chList, hours) {
-  // Grid starts 6h back (to show currently-running programmes), rounded to half-hour
-  gridStart = roundDownHalfHour(new Date(Date.now() - 6 * 3600 * 1000));
-  const gridEnd    = new Date(gridStart.getTime() + (hours + 6) * 3600 * 1000);
+  // #18 — for non-today views start at midnight; for today start 6h back
+  if (dayOffset === 0) {
+    gridStart = roundDownHalfHour(new Date(Date.now() - 6 * 3600 * 1000));
+  } else {
+    const d = new Date();
+    d.setDate(d.getDate() + dayOffset);
+    d.setHours(0, 0, 0, 0);
+    gridStart = d;
+  }
+  const extraHours = dayOffset === 0 ? 6 : 0;
+  const gridEnd    = new Date(gridStart.getTime() + (hours + extraHours) * 3600 * 1000);
   const totalSlots = Math.ceil((gridEnd - gridStart) / (SLOT_MINS * 60 * 1000));
   const totalPx    = totalSlots * SLOT_PX;
 

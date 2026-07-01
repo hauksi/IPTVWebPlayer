@@ -46,6 +46,7 @@ function showApp() {
   loadAdminChannels();
   loadEpgSources();
   loadEpgAutoSync();
+  loadM3uAutoSync(); // #16
   populateXmltvUrl();
   renderThemeSelector();
 }
@@ -304,7 +305,7 @@ function renderChannelsTable() {
   const page  = filteredChannels.slice(start, start + PAGE_SIZE);
 
   if (page.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="padding:32px; text-align:center; color:var(--text-faint);">No channels found</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" style="padding:32px; text-align:center; color:var(--text-faint);">No channels found</td></tr>';
   } else {
     tbody.innerHTML = page.map((ch) => channelRowHtml(ch)).join('');
 
@@ -332,6 +333,33 @@ function renderChannelsTable() {
         }
       });
     });
+
+    // #17 — tvg-id override inline edit
+    tbody.querySelectorAll('.tvg-id-input').forEach((input) => {
+      const saveBtn = input.closest('.tvg-id-wrap').querySelector('.tvg-id-save');
+      input.addEventListener('input', () => {
+        saveBtn.style.display = input.value !== input.dataset.orig ? '' : 'none';
+      });
+      saveBtn.addEventListener('click', async () => {
+        const id  = input.dataset.id;
+        const val = input.value.trim();
+        try {
+          await api(`/admin/channels/${id}/tvg-id-override`, {
+            method: 'PUT',
+            body: JSON.stringify({ tvgIdOverride: val }),
+          });
+          input.dataset.orig = val;
+          input.style.borderColor = val ? 'var(--accent)' : '';
+          saveBtn.style.display = 'none';
+          // Update in-memory state
+          const ch = allChannels.find((c) => String(c.id) === id);
+          if (ch) ch.tvg_id_override = val;
+          toast('success', val ? `EPG ID set to "${val}"` : 'EPG ID override cleared');
+        } catch (err) {
+          toast('error', 'Failed to save: ' + err.message);
+        }
+      });
+    });
   }
 
   renderPagination(total);
@@ -343,6 +371,8 @@ function channelRowHtml(ch) {
     : '';
   const initial = ch.name.charAt(0).toUpperCase();
   const placeholderStyle = ch.logo ? 'style="display:none"' : '';
+  const effectiveTvgId = ch.tvg_id_override || ch.tvg_id || '';
+  const hasOverride = !!ch.tvg_id_override;
 
   return `
     <tr>
@@ -356,6 +386,15 @@ function channelRowHtml(ch) {
       </td>
       <td><span class="badge badge-gray">${esc(ch.group_title || '—')}</span></td>
       <td class="text-muted text-sm">${esc(getSourceName(ch.source_id))}</td>
+      <td>
+        <div class="tvg-id-wrap">
+          <input class="tvg-id-input" data-id="${ch.id}" data-orig="${esc(effectiveTvgId)}"
+            value="${esc(effectiveTvgId)}" placeholder="${esc(ch.tvg_id || 'none')}"
+            title="EPG ID (tvg-id). Edit to override the M3U value."
+            style="${hasOverride ? 'border-color:var(--accent);' : ''}">
+          <button class="btn btn-secondary btn-sm tvg-id-save" data-id="${ch.id}" style="display:none;">✓</button>
+        </div>
+      </td>
       <td style="text-align:center;">
         <label class="toggle">
           <input type="checkbox" class="ch-toggle" data-id="${ch.id}" ${ch.enabled ? 'checked' : ''}>
@@ -419,6 +458,39 @@ async function bulkToggleGroup(enabled) {
     await loadAdminChannels();
   } catch (err) {
     toast('error', err.message);
+  }
+}
+
+// ── M3U auto-sync (#16) ────────────────────────────────────────────────────────
+async function loadM3uAutoSync() {
+  const el = document.getElementById('m3u-auto-sync-info');
+  if (!el) return;
+  try {
+    const info = await api('/admin/sources/auto-sync');
+    const parts = [`Every ${info.intervalHours}h (URL sources only)`];
+    if (info.lastSyncAt) parts.push(`· Last: ${formatDate(info.lastSyncAt)}`);
+    if (info.nextSyncAt) parts.push(`· Next: ${formatDate(info.nextSyncAt)}`);
+    if (info.syncing)    parts.push('· SYNCING…');
+    el.textContent = parts.join(' ');
+  } catch {
+    el.textContent = 'Unavailable';
+  }
+}
+
+async function syncAllM3u(btn) {
+  setBtnLoading(btn, true, 'SYNCING…');
+  try {
+    await api('/admin/sources/sync-all', { method: 'POST' });
+    toast('info', 'M3U sync started for all URL sources…');
+    setTimeout(async () => {
+      await loadSources();
+      await loadAdminChannels();
+      await loadM3uAutoSync();
+    }, 3000);
+  } catch (err) {
+    toast('error', 'Sync All failed: ' + err.message);
+  } finally {
+    setBtnLoading(btn, false, '↻ Sync All Now');
   }
 }
 
@@ -723,6 +795,7 @@ window.confirmDeleteSource    = confirmDeleteSource;
 window.syncEpgSource          = syncEpgSource;
 window.confirmDeleteEpgSource = confirmDeleteEpgSource;
 window.syncAllEpg             = syncAllEpg;
+window.syncAllM3u             = syncAllM3u; // #16
 window.copyXmltvUrl           = copyXmltvUrl;
 window.setTheme               = setTheme;
 

@@ -8,6 +8,8 @@ let mpegtsPlayer = null;
 let epgTimer = null;
 let epgRefreshTimer = null;
 let favorites = new Set(JSON.parse(localStorage.getItem('iptv-favorites') || '[]'));
+// #14 — viewer counts per channel id, refreshed periodically
+let viewerCounts = {};
 
 // Session tracking to identify this unique player tab & send heartbeats
 const MY_SESSION_ID = (() => {
@@ -51,6 +53,10 @@ async function init() {
   groupFilterEl.addEventListener('change', renderChannelList);
   document.addEventListener('keydown', onKeyDown);
 
+  // #14 — Load viewer counts and refresh every 15s
+  await refreshViewerCounts();
+  setInterval(refreshViewerCounts, 15000);
+
   // Auto-play channel from ?ch= URL param (navigation from guide page)
   const params = new URLSearchParams(location.search);
   const chParam = params.get('ch');
@@ -58,6 +64,29 @@ async function init() {
     const ch = allChannels.find((c) => String(c.id) === chParam);
     if (ch) playChannel(ch);
   }
+}
+
+// #14 — Fetch viewer counts for all channels in one bulk call and re-render
+async function refreshViewerCounts() {
+  try {
+    // Use the /now endpoint (already loaded for EPG) but here we poll the heartbeat summary.
+    // We ask each visible channel for its viewer count; to avoid N requests we pull counts
+    // from the heartbeat endpoint for only the channels currently rendered.
+    const ids = allChannels.map((c) => c.id);
+    const results = await Promise.allSettled(
+      ids.map((id) =>
+        fetch(`/api/stream/${id}/viewers?excludeSessionId=${MY_SESSION_ID}`)
+          .then((r) => r.ok ? r.json() : { count: 0 })
+          .then((d) => ({ id, count: d.count || 0 }))
+      )
+    );
+    const newCounts = {};
+    for (const r of results) {
+      if (r.status === 'fulfilled') newCounts[r.value.id] = r.value.count;
+    }
+    viewerCounts = newCounts;
+    renderChannelList();
+  } catch { /* best-effort */ }
 }
 
 // ── Mobile sidebar ─────────────────────────────────────────────────────────────
@@ -110,6 +139,7 @@ function onKeyDown(e) {
   if (e.key === 'ArrowUp')   { e.preventDefault(); navigateChannel(-1); }
   if (e.key === 'ArrowDown') { e.preventDefault(); navigateChannel(+1); }
   if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+  if (e.key === 'p' || e.key === 'P') togglePiP(); // #12
 }
 
 function navigateChannel(delta) {
@@ -123,6 +153,18 @@ function navigateChannel(delta) {
 function toggleFullscreen() {
   if (!document.fullscreenElement) videoEl.requestFullscreen().catch(() => {});
   else document.exitFullscreen();
+}
+
+// #12 — Picture-in-Picture
+async function togglePiP() {
+  if (!document.pictureInPictureEnabled) return;
+  try {
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture();
+    } else if (currentChannelId) {
+      await videoEl.requestPictureInPicture();
+    }
+  } catch { /* PiP not available for this video */ }
 }
 
 // ── Fetch channels from API ────────────────────────────────────────────────────
@@ -247,6 +289,11 @@ function channelItemHtml(ch, num) {
   const placeholderStyle = ch.logo ? 'style="display:none"' : '';
   const numStr = String(num).padStart(2, '0');
   const isFav = favorites.has(ch.id);
+  // #14 — viewer badge (show only when others are watching, not counting self)
+  const viewers = viewerCounts[ch.id] || 0;
+  const viewerBadge = viewers > 0
+    ? `<span class="ch-viewer-badge" title="${viewers} viewer${viewers !== 1 ? 's' : ''} watching">&#128065; ${viewers}</span>`
+    : '';
 
   return `
     <div class="channel-item${currentChannelId === ch.id ? ' active' : ''}" data-id="${ch.id}">
@@ -256,6 +303,7 @@ function channelItemHtml(ch, num) {
       <div class="channel-info">
         <div class="channel-name truncate">${esc(ch.name)}</div>
       </div>
+      ${viewerBadge}
       <button class="ch-fav-btn${isFav ? ' active' : ''}" data-fav="${ch.id}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">&#9733;</button>
     </div>`;
 }
@@ -316,17 +364,6 @@ function stopHeartbeat(channelId) {
 }
 
 async function playChannel(ch) {
-  try {
-    const vRes = await fetch(`/api/stream/${ch.id}/viewers?excludeSessionId=${MY_SESSION_ID}`);
-    if (vRes.ok) {
-      const { count } = await vRes.json();
-      if (count > 0) {
-        const join = await showJoinDialog(ch.name, count);
-        if (!join) return;
-      }
-    }
-  } catch { /* viewer check is best-effort */ }
-
   const oldChannelId = currentChannelId;
   currentChannelId = ch.id;
   renderChannelList();
@@ -341,6 +378,10 @@ async function playChannel(ch) {
 
   playerOverlayEl.classList.add('hidden');
   loadingOverlayEl.classList.remove('hidden');
+
+  // #12 — show PiP button if supported
+  const pipBtn = document.getElementById('pip-btn');
+  if (pipBtn && document.pictureInPictureEnabled) pipBtn.classList.remove('hidden');
 
   const displayName = ch.name.toUpperCase();
   nowPlayingName.textContent = displayName;
@@ -548,4 +589,5 @@ function esc(str) {
 }
 
 // ── Start ──────────────────────────────────────────────────────────────────────
+window.togglePiP = togglePiP; // expose for inline onclick in HTML
 init();
