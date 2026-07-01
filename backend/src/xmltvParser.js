@@ -31,9 +31,10 @@ const parser = new XMLParser({
   isArray: (name) => ALWAYS_ARRAY.has(name),
   parseAttributeValue: false,
   trimValues: true,
-  // The default entityExpansionLimit (1000) is too low for many EPG files
-  // that contain many XML entities (e.g. &amp;, &lt;, &gt; in descriptions)
-  entityExpansionLimit: 10000,
+  // fast-xml-parser v4.5+ uses processEntities.maxTotalExpansions (default: 1000).
+  // Real-world EPG/XMLTV files routinely exceed 1000 entity references in programme
+  // descriptions (e.g. &amp;, &lt;, &gt;), so we raise the limit significantly.
+  processEntities: { maxTotalExpansions: 100000 },
 });
 
 /**
