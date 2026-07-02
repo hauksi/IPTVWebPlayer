@@ -10,6 +10,11 @@ const DB_PATH = path.join(DATA_DIR, 'iptv.db');
 
 let db;
 
+/** For testing only — injects an already-open in-memory Database instance. */
+function __setTestDb(testDb) {
+  db = testDb;
+}
+
 function getDb() {
   if (!db) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -372,6 +377,7 @@ function updateAdminPassword(id, passwordHash) {
 }
 
 module.exports = {
+  __setTestDb,
   initDb,
   getDb,
   getSources,
