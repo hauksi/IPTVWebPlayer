@@ -20,15 +20,12 @@ const hdhrRoutes = require('./src/routes/hdhr');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// ── Init ───────────────────────────────────────────────────────────────────────
-initDb();
-scheduler.start();
-m3uScheduler.start(); // #16
-
 // ── Middleware ─────────────────────────────────────────────────────────────────
 app.use(cors());
 app.use(compression()); // #19 gzip/deflate compression
-app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev')); // #21
+app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
+  skip: () => process.env.NODE_ENV === 'test',
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -70,9 +67,18 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
 });
 
-// ── Start ──────────────────────────────────────────────────────────────────────
-app.listen(PORT, () => {
-  console.log(`\nIPTV Web Player running on http://localhost:${PORT}`);
-  console.log(`Player:      http://localhost:${PORT}/`);
-  console.log(`Admin panel: http://localhost:${PORT}/admin\n`);
-});
+// ── Export app for testing ─────────────────────────────────────────────────────
+module.exports = app;
+
+// ── Start (only when run directly, not when required by tests) ─────────────────
+if (require.main === module) {
+  initDb();
+  scheduler.start();
+  m3uScheduler.start(); // #16
+
+  app.listen(PORT, () => {
+    console.log(`\nIPTV Web Player running on http://localhost:${PORT}`);
+    console.log(`Player:      http://localhost:${PORT}/`);
+    console.log(`Admin panel: http://localhost:${PORT}/admin\n`);
+  });
+}

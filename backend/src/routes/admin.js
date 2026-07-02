@@ -5,8 +5,18 @@ const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const rateLimit = require('express-rate-limit');
 
 const { requireAuth, signToken } = require('../middleware/auth');
+
+// ── Rate limiter: max 10 login attempts per 15 minutes per IP ──────────────────
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please try again later.' },
+});
 const db = require('../db');
 const { parseM3u } = require('../m3uParser');
 const { parseXmltv } = require('../xmltvParser');
@@ -35,7 +45,7 @@ const upload = multer({
 
 // ── Auth ───────────────────────────────────────────────────────────────────────
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body;
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password required' });

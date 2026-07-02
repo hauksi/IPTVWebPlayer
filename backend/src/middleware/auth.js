@@ -4,8 +4,16 @@ const jwt = require('jsonwebtoken');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-change-me';
 
+// Blow up early in production if the secret was never changed
+if (process.env.NODE_ENV === 'production' && JWT_SECRET === 'fallback-secret-change-me') {
+  throw new Error(
+    '[auth] JWT_SECRET is set to the insecure default. ' +
+    'Set a strong JWT_SECRET environment variable before running in production.'
+  );
+}
+
 /**
- * Express middleware that verifies the Authorization: Bearer <token> header.
+ * Express middleware that verifies the Authorization: Bearer *** header.
  * Attaches `req.admin` with the token payload on success.
  */
 function requireAuth(req, res, next) {
