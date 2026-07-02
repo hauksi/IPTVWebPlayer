@@ -131,8 +131,8 @@ function renderSources() {
           <div class="source-card-url">${esc(s.type === 'url' ? s.url : 'Uploaded file')}</div>
         </div>
         <div class="source-card-actions">
-          <button class="btn btn-secondary btn-sm" onclick="syncSource(${s.id}, this)">↻ Sync</button>
-          <button class="btn btn-danger btn-sm" onclick="confirmDeleteSource(${s.id}, '${esc(s.name)}')">Delete</button>
+          <button class="btn btn-secondary btn-sm" data-action="sync-source" data-id="${s.id}">↻ Sync</button>
+          <button class="btn btn-danger btn-sm" data-action="delete-source" data-id="${s.id}">Delete</button>
         </div>
       </div>
       <div class="source-card-meta">
@@ -142,6 +142,16 @@ function renderSources() {
       </div>
     </div>
   `).join('');
+
+  list.querySelectorAll('[data-action="sync-source"]').forEach((btn) => {
+    btn.addEventListener('click', () => syncSource(Number(btn.dataset.id), btn));
+  });
+  list.querySelectorAll('[data-action="delete-source"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const source = allSources.find((s) => String(s.id) === btn.dataset.id);
+      if (source) confirmDeleteSource(source.id, source.name);
+    });
+  });
 }
 
 async function syncSource(id, btn) {
@@ -555,8 +565,8 @@ function renderEpgSources() {
           <div class="source-card-url">${esc(s.url)}</div>
         </div>
         <div class="source-card-actions">
-          <button class="btn btn-secondary btn-sm" onclick="syncEpgSource(${s.id}, this)">↻ Sync</button>
-          <button class="btn btn-danger btn-sm" onclick="confirmDeleteEpgSource(${s.id}, '${esc(s.name)}')">Delete</button>
+          <button class="btn btn-secondary btn-sm" data-action="sync-epg-source" data-id="${s.id}">↻ Sync</button>
+          <button class="btn btn-danger btn-sm" data-action="delete-epg-source" data-id="${s.id}">Delete</button>
         </div>
       </div>
       <div class="source-card-meta">
@@ -566,6 +576,16 @@ function renderEpgSources() {
       </div>
     </div>
   `).join('');
+
+  list.querySelectorAll('[data-action="sync-epg-source"]').forEach((btn) => {
+    btn.addEventListener('click', () => syncEpgSource(Number(btn.dataset.id), btn));
+  });
+  list.querySelectorAll('[data-action="delete-epg-source"]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const source = allEpgSources.find((s) => String(s.id) === btn.dataset.id);
+      if (source) confirmDeleteEpgSource(source.id, source.name);
+    });
+  });
 }
 
 async function syncEpgSource(id, btn) {
