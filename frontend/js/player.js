@@ -66,25 +66,20 @@ async function init() {
   }
 }
 
-// #14 — Fetch viewer counts for all channels in one bulk call and re-render
+// #14 — Fetch viewer counts in one bulk request and re-render
 async function refreshViewerCounts() {
   try {
-    // Use the /now endpoint (already loaded for EPG) but here we poll the heartbeat summary.
-    // We ask each visible channel for its viewer count; to avoid N requests we pull counts
-    // from the heartbeat endpoint for only the channels currently rendered.
     const ids = allChannels.map((c) => c.id);
-    const results = await Promise.allSettled(
-      ids.map((id) =>
-        fetch(`/api/stream/${id}/viewers?excludeSessionId=${MY_SESSION_ID}`)
-          .then((r) => r.ok ? r.json() : { count: 0 })
-          .then((d) => ({ id, count: d.count || 0 }))
-      )
-    );
-    const newCounts = {};
-    for (const r of results) {
-      if (r.status === 'fulfilled') newCounts[r.value.id] = r.value.count;
+    if (ids.length === 0) {
+      viewerCounts = {};
+      return;
     }
-    viewerCounts = newCounts;
+    const res = await fetch(
+      `/api/stream/viewers?ids=${ids.join(',')}&excludeSessionId=${encodeURIComponent(MY_SESSION_ID)}`
+    );
+    if (!res.ok) return;
+    const data = await res.json();
+    viewerCounts = data.counts || {};
     renderChannelList();
   } catch { /* best-effort */ }
 }
@@ -372,7 +367,6 @@ async function playChannel(ch) {
   if (oldChannelId && oldChannelId !== currentChannelId) {
     stopHeartbeat(oldChannelId);
   }
-  startHeartbeat(currentChannelId);
 
   const streamUrl = `/api/stream/${ch.id}?sessionId=${MY_SESSION_ID}`;
 
@@ -399,7 +393,8 @@ async function playChannel(ch) {
 
   clearEpg();
   loadEpg(ch.id);
-  destroyPlayer();
+  destroyPlayer({ stopHeartbeat: false });
+  startHeartbeat(currentChannelId);
 
   let streamType = 'mpegts';
   try {
@@ -462,12 +457,12 @@ function tryNativePlayback(url) {
     });
 }
 
-function destroyPlayer() {
+function destroyPlayer({ stopHeartbeat: shouldStopHeartbeat = true } = {}) {
   if (hlsInstance)  { hlsInstance.destroy();  hlsInstance = null; }
   if (mpegtsPlayer) { mpegtsPlayer.destroy(); mpegtsPlayer = null; }
   videoEl.removeAttribute('src');
   videoEl.load();
-  if (currentChannelId) {
+  if (shouldStopHeartbeat && currentChannelId) {
     stopHeartbeat(currentChannelId);
   }
 }
