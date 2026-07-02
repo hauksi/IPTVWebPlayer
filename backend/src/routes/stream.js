@@ -146,6 +146,24 @@ function getActiveViewerCount(channelId, excludeSessionId = null) {
 const streamRouter = express.Router();
 
 /**
+ * GET /api/stream/viewers?ids=1,2,3&excludeSessionId=abc
+ * Returns active viewer counts for multiple channels in one request.
+ */
+streamRouter.get('/viewers', (req, res) => {
+  const ids = String(req.query.ids || '')
+    .split(',')
+    .map((id) => Number(id.trim()))
+    .filter((id) => Number.isInteger(id) && id > 0);
+  const excludeSessionId = req.query.excludeSessionId || null;
+
+  const counts = {};
+  for (const id of ids) {
+    counts[id] = getActiveViewerCount(id, excludeSessionId);
+  }
+  res.json({ counts });
+});
+
+/**
  * GET /api/stream/:channelId/type
  * Probes the upstream to detect whether the stream is HLS or MPEG-TS.
  * Connects to the upstream, reads only the response headers, then disconnects.
