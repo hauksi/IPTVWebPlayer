@@ -157,6 +157,21 @@ describe('parseXmltv – line limit', () => {
   });
 });
 
+describe('parseXmltv – entity handling', () => {
+  test('allows real-world XMLTV files with more than the default 1000 entity references', () => {
+    const { start, stop } = nearFutureSlot();
+    const desc = Array.from({ length: 1010 }, (_v, i) => `Item ${i} &amp; more`).join(' ');
+    const xml = makeXmltv({
+      programmes: [{ start, stop, channel: 'ch1', title: 'Entity Heavy Show', desc }],
+    });
+
+    const { programmes } = parseXmltv(xml);
+
+    expect(programmes).toHaveLength(1);
+    expect(programmes[0].description).toContain('Item 1009 & more');
+  });
+});
+
 describe('parseXmltv – malformed XML', () => {
   test('returns empty results for invalid/incomplete XML (fast-xml-parser is lenient)', () => {
     // fast-xml-parser does not throw on malformed XML — it returns empty collections

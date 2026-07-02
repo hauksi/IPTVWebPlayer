@@ -10,6 +10,15 @@ const db = require('../db');
 
 const PROXY_SECRET = process.env.PROXY_SECRET || 'fallback-proxy-secret';
 
+// Blow up early in production if the proxy signing secret was never changed.
+// Signed HLS proxy URLs are only meaningful if this value is unpredictable.
+if (process.env.NODE_ENV === 'production' && PROXY_SECRET === 'fallback-proxy-secret') {
+  throw new Error(
+    '[stream] PROXY_SECRET is set to the insecure default. ' +
+    'Set a strong PROXY_SECRET environment variable before running in production.'
+  );
+}
+
 // ── HMAC signing helpers ───────────────────────────────────────────────────────
 
 function signUrl(url) {
