@@ -62,6 +62,12 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Cache layers between runs using GitHub Actions cache
+          # Layer cache: reuses unchanged layers (FROM, RUN apk, COPY source)
+          # across builds. mode=max also caches intermediate stages (deps).
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # BuildKit inline cache: tells BuildKit to persist the npm download
+          # cache (~/.npm) inside the GHA layer cache so arm64/QEMU builds
+          # don't redownload or recompile better-sqlite3 on every push.
+          build-args: |
+            BUILDKIT_INLINE_CACHE=1
