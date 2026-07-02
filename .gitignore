@@ -20,6 +20,10 @@ backend/.env
 *.log
 npm-debug.log*
 
+# Test coverage output
+coverage/
+backend/coverage/
+
 # Claude Code project settings
 .claude/
 
