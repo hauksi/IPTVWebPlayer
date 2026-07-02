@@ -15,6 +15,8 @@ services:
       PROXY_SECRET: ${PROXY_SECRET:-change-me-proxy-secret}
       ADMIN_TOKEN_EXPIRY: ${ADMIN_TOKEN_EXPIRY:-24h}
       EPG_SYNC_INTERVAL_HOURS: ${EPG_SYNC_INTERVAL_HOURS:-12}
+      M3U_SYNC_INTERVAL_HOURS: ${M3U_SYNC_INTERVAL_HOURS:-24}
+      XMLTV_MAX_LINES: ${XMLTV_MAX_LINES:-50000}
     volumes:
       # Map data directories to host paths — change the left side to your preferred location
       - /user/iptvwebplayer/data:/app/data
