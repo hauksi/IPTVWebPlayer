@@ -19,5 +19,5 @@ services:
       XMLTV_MAX_LINES: ${XMLTV_MAX_LINES:-50000}
     volumes:
       # Map data directories to host paths — change the left side to your preferred location
-      - /user/iptvwebplayer/data:/app/data
-      - /user/iptvwebplayer/uploads:/app/uploads
+      - /mnt/user/appdata/IPTVwebPlayer/data:/app/data
+      - /mnt/user/appdata/IPTVwebPlayer/uploads:/app/uploads
