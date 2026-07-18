@@ -62,6 +62,13 @@ function initDb() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE TABLE IF NOT EXISTS epg_sources (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -376,6 +383,31 @@ function updateAdminPassword(id, passwordHash) {
   getDb().prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(passwordHash, id);
 }
 
+// ── User operations ───────────────────────────────────────────────────────────────
+
+function getUserByUsername(username) {
+  return getDb().prepare('SELECT * FROM users WHERE username = ?').get(username);
+}
+
+function getUserById(id) {
+  return getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+
+function createUser(username, passwordHash) {
+  const result = getDb()
+    .prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)')
+    .run(username, passwordHash);
+  return result.lastInsertRowid;
+}
+
+function getAllUsers() {
+  return getDb().prepare('SELECT id, username, created_at FROM users ORDER BY created_at DESC').all();
+}
+
+function deleteUser(id) {
+  getDb().prepare('DELETE FROM users WHERE id = ?').run(id);
+}
+
 module.exports = {
   __setTestDb,
   initDb,
@@ -395,6 +427,11 @@ module.exports = {
   getGroups,
   getAdminByUsername,
   updateAdminPassword,
+  getUserByUsername,
+  getUserById,
+  createUser,
+  getAllUsers,
+  deleteUser,
   // EPG
   getEpgSources,
   getEpgSource,

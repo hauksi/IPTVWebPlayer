@@ -583,6 +583,60 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
-// ── Start ──────────────────────────────────────────────────────────────────────
-window.togglePiP = togglePiP; // expose for inline onclick in HTML
-init();
+// ── User Authentication ────────────────────────────────────────────────────────────────────────
+
+let currentUser = null;
+let userToken = null;
+
+function checkUserAuth() {
+  const token = localStorage.getItem('userToken');
+  const username = localStorage.getItem('currentUser');
+  
+  if (token && username) {
+    currentUser = username;
+    userToken = token;
+    
+    // Update UI to show user info
+    const userInfo = document.getElementById('user-info');
+    const currentUsername = document.getElementById('current-username');
+    const logoutBtn = document.getElementById('logout-user');
+    const userLoginLink = document.querySelector('a[href="/user-login"]');
+    
+    if (userInfo) userInfo.classList.remove('hidden');
+    if (currentUsername) currentUsername.textContent = username;
+    if (logoutBtn) logoutBtn.classList.remove('hidden');
+    if (userLoginLink) userLoginLink.classList.add('hidden');
+  }
+}
+
+function logoutUser() {
+  localStorage.removeItem('userToken');
+  localStorage.removeItem('currentUser');
+  currentUser = null;
+  userToken = null;
+  
+  // Update UI
+  const userInfo = document.getElementById('user-info');
+  const userLoginLink = document.querySelector('a[href="/user-login"]');
+  
+  if (userInfo) userInfo.classList.add('hidden');
+  if (userLoginLink) userLoginLink.classList.remove('hidden');
+  
+  // Redirect to main page if on user login page
+  if (window.location.pathname === '/user-login') {
+    window.location.href = '/';
+  }
+}
+
+// ── Event Listeners ────────────────────────────────────────────────────────────────
+
+document.addEventListener('DOMContentLoaded', function() {
+  // Check for existing user authentication
+  checkUserAuth();
+  
+  // Setup logout event listener
+  const logoutBtn = document.getElementById('logout-user');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', logoutUser);
+  }
+});

@@ -199,3 +199,93 @@ describe('Channel enable/disable', () => {
     expect(res.body.tvgIdOverride).toBe('OVERRIDE1');
   });
 });
+
+// ── User management & user login ────────────────────────────────────────────────
+
+describe('User management', () => {
+  let adminToken;
+
+  beforeAll(async () => {
+    adminToken = await loginAdmin();
+  });
+
+  test('POST /api/admin/users creates a new user', async () => {
+    const res = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'testuser1', password: 'password123' });
+    expect(res.status).toBe(201);
+    expect(res.body.username).toBe('testuser1');
+    expect(res.body.id).toBeDefined();
+  });
+
+  test('POST /api/admin/users rejects duplicate username', async () => {
+    const res = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'testuser1', password: 'password123' });
+    expect(res.status).toBe(400);
+  });
+
+  test('POST /api/admin/users rejects short password', async () => {
+    const res = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'shortpw', password: '123' });
+    expect(res.status).toBe(400);
+  });
+
+  test('GET /api/admin/users requires admin auth', async () => {
+    const res = await request(app).get('/api/admin/users');
+    expect(res.status).toBe(401);
+  });
+
+  test('GET /api/admin/users lists created users', async () => {
+    const res = await request(app)
+      .get('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.some((u) => u.username === 'testuser1')).toBe(true);
+  });
+
+  test('POST /api/admin/user/login succeeds with valid credentials', async () => {
+    const res = await request(app)
+      .post('/api/admin/user/login')
+      .send({ username: 'testuser1', password: 'password123' });
+    expect(res.status).toBe(200);
+    expect(res.body.token).toBeDefined();
+    expect(res.body.isAdmin).toBe(false);
+  });
+
+  test('POST /api/admin/user/login fails with wrong password', async () => {
+    const res = await request(app)
+      .post('/api/admin/user/login')
+      .send({ username: 'testuser1', password: 'wrongpassword' });
+    expect(res.status).toBe(401);
+  });
+
+  test('DELETE /api/admin/users/:id removes the user', async () => {
+    const createRes = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'todelete', password: 'password123' });
+    const userId = createRes.body.id;
+
+    const delRes = await request(app)
+      .delete(`/api/admin/users/${userId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delRes.status).toBe(200);
+
+    const listRes = await request(app)
+      .get('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listRes.body.some((u) => u.id === userId)).toBe(false);
+  });
+
+  test('DELETE /api/admin/users/:id returns 404 for unknown id', async () => {
+    const res = await request(app)
+      .delete('/api/admin/users/999999')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(404);
+  });
+});
