@@ -11,6 +11,12 @@
   <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/main.css">
   <script src="/js/theme.js"></script>
+  <!-- Auth gate: redirect to login immediately if no viewer token is present. -->
+  <script>
+    if (!localStorage.getItem('userToken') && !localStorage.getItem('iptv_admin_token')) {
+      window.location.replace('/user-login?next=' + encodeURIComponent(location.pathname + location.search));
+    }
+  </script>
 </head>
 <body>
 
@@ -62,6 +68,7 @@
 
 <div id="toast-container"></div>
 
+<script src="/js/viewer-auth.js"></script>
 <script src="/js/guide.js"></script>
 </body>
 </html>

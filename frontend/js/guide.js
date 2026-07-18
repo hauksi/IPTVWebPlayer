@@ -72,9 +72,9 @@ async function loadGuide() {
 
   try {
     const [chRes, schRes] = await Promise.all([
-      fetch('/api/channels'),
+      viewerFetch('/api/channels'),
       // #18 pass dayOffset so the backend fetches the right window
-      fetch(`/api/epg/schedule?hours=${hours}&dayOffset=${dayOffset}`),
+      viewerFetch(`/api/epg/schedule?hours=${hours}&dayOffset=${dayOffset}`),
     ]);
     if (!chRes.ok)  throw new Error('Failed to load channels');
     if (!schRes.ok) throw new Error('Failed to load schedule');

@@ -3,11 +3,12 @@
 const express = require('express');
 const db = require('../db');
 const { effectiveTvgId, computeOutputIds } = require('../epgIdMapper');
+const { requireViewerAuth } = require('../middleware/viewer-auth');
 
 const router = express.Router();
 
 // List all enabled channels, optionally filtered by group or search
-router.get('/', (_req, res) => {
+router.get('/', requireViewerAuth, (_req, res) => {
   const channels = db.getChannels({ enabled: true });
 
   // Strip internal stream_url from the public response
@@ -50,7 +51,7 @@ router.get('/m3u', (req, res) => {
 });
 
 // List distinct groups of enabled channels
-router.get('/groups', (_req, res) => {
+router.get('/groups', requireViewerAuth, (_req, res) => {
   const groups = db.getGroups(null);
   // Filter to only groups that have at least one enabled channel
   const enabledChannels = db.getChannels({ enabled: true });

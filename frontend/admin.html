@@ -62,6 +62,15 @@
         </svg>
         Channels
       </div>
+      <div class="nav-item" data-section="users">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+          <circle cx="9" cy="7" r="4"/>
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+          <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+        </svg>
+        Users
+      </div>
       <div class="nav-item" data-section="settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="3"/>
@@ -250,6 +259,46 @@
       </div>
     </section>
 
+    <!-- ── Users section ───────────────────────────────────────────────────── -->
+    <section class="admin-section" id="section-users">
+      <div class="section-header">
+        <div>
+          <h1>Users</h1>
+          <p>Manage viewer accounts — anyone who needs to sign in to watch the player or guide (separate from the admin account)</p>
+        </div>
+      </div>
+
+      <div class="card" style="max-width:480px; margin-bottom:24px;">
+        <h3 style="margin-bottom:16px; font-size:15px;">Create User</h3>
+        <form id="add-user-form" class="flex flex-col gap-1">
+          <div class="form-group">
+            <label>Username</label>
+            <input id="new-user-username" type="text" placeholder="jane" autocomplete="off" required>
+          </div>
+          <div class="form-group mt-1">
+            <label>Password</label>
+            <input id="new-user-password" type="password" placeholder="At least 6 characters" minlength="6" required>
+          </div>
+          <button type="submit" class="btn btn-primary mt-2">Create User</button>
+        </form>
+      </div>
+
+      <div class="table-wrap">
+        <table id="users-table">
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th>Created</th>
+              <th style="width:220px; text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="users-tbody">
+            <tr><td colspan="3" style="padding:32px; text-align:center; color:var(--text-faint);">Loading users…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- ── Settings section ────────────────────────────────────────────────── -->
     <section class="admin-section" id="section-settings">
       <div class="section-header">
@@ -306,6 +355,31 @@
     <div class="modal-footer">
       <button class="btn btn-secondary" id="confirm-cancel">Cancel</button>
       <button class="btn btn-danger" id="confirm-ok">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Set user password modal -->
+<div class="modal-overlay hidden" id="set-password-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Set Password</h2>
+      <button class="btn-icon" id="set-password-close">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="color:var(--text-muted); margin-bottom:12px;">
+        New password for <strong id="set-password-username"></strong>
+      </p>
+      <form id="set-password-form" class="flex flex-col gap-1">
+        <div class="form-group">
+          <label>New password</label>
+          <input id="set-password-value" type="password" placeholder="At least 6 characters" minlength="6" required>
+        </div>
+      </form>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="set-password-cancel">Cancel</button>
+      <button class="btn btn-primary" id="set-password-confirm">Update Password</button>
     </div>
   </div>
 </div>

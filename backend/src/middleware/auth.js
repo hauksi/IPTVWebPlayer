@@ -14,7 +14,10 @@ if (process.env.NODE_ENV === 'production' && JWT_SECRET === 'fallback-secret-cha
 
 /**
  * Express middleware that verifies the Authorization: Bearer *** header.
- * Attaches `req.admin` with the token payload on success.
+ * Requires the token to carry role: 'admin' — tokens issued to regular
+ * (non-admin) users are signed with the same secret but a different role
+ * claim, so they must NOT be accepted here. Attaches `req.admin` with the
+ * token payload on success.
  */
 function requireAuth(req, res, next) {
   const authHeader = req.headers['authorization'];
@@ -24,7 +27,11 @@ function requireAuth(req, res, next) {
 
   const token = authHeader.slice(7);
   try {
-    req.admin = jwt.verify(token, JWT_SECRET);
+    const payload = jwt.verify(token, JWT_SECRET);
+    if (payload.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+    req.admin = payload;
     next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired token' });
@@ -32,7 +39,7 @@ function requireAuth(req, res, next) {
 }
 
 function signToken(payload) {
-  return jwt.sign(payload, JWT_SECRET, {
+  return jwt.sign({ ...payload, role: 'admin' }, JWT_SECRET, {
     expiresIn: process.env.ADMIN_TOKEN_EXPIRY || '24h',
   });
 }

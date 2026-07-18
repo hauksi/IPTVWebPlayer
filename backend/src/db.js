@@ -453,6 +453,10 @@ function createUser(username, passwordHash) {
   return result.lastInsertRowid;
 }
 
+function updateUserPassword(id, passwordHash) {
+  getDb().prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+}
+
 function getAllUsers() {
   return getDb().prepare('SELECT id, username, created_at FROM users ORDER BY created_at DESC').all();
 }
@@ -483,6 +487,7 @@ module.exports = {
   getUserByUsername,
   getUserById,
   createUser,
+  updateUserPassword,
   getAllUsers,
   deleteUser,
   // EPG

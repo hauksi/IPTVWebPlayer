@@ -5,12 +5,15 @@ process.env.JWT_SECRET = 'test-secret-channels';
 
 const request = require('supertest');
 const { setupTestDb, teardownTestDb } = require('./helpers/testDb');
+const { signToken } = require('../src/middleware/auth');
 
 let app;
+let viewerToken;
 
 beforeAll(() => {
   setupTestDb();
   app = require('../server');
+  viewerToken = signToken({ id: 1, username: 'admin' });
 
   // Seed: create a source and two channels (one enabled, one disabled)
   const db = require('../src/db');
@@ -34,8 +37,15 @@ afterAll(() => {
 });
 
 describe('GET /api/channels', () => {
-  test('returns only enabled channels', async () => {
+  test('requires viewer auth', async () => {
     const res = await request(app).get('/api/channels');
+    expect(res.status).toBe(401);
+  });
+
+  test('returns only enabled channels', async () => {
+    const res = await request(app)
+      .get('/api/channels')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
     expect(res.body).toHaveLength(1);
@@ -43,14 +53,18 @@ describe('GET /api/channels', () => {
   });
 
   test('does not expose stream_url in public response', async () => {
-    const res = await request(app).get('/api/channels');
+    const res = await request(app)
+      .get('/api/channels')
+      .set('Authorization', `Bearer ${viewerToken}`);
     for (const ch of res.body) {
       expect(ch).not.toHaveProperty('stream_url');
     }
   });
 
   test('response shape includes id, name, logo, group, tvgId, tvgName', async () => {
-    const res = await request(app).get('/api/channels');
+    const res = await request(app)
+      .get('/api/channels')
+      .set('Authorization', `Bearer ${viewerToken}`);
     const ch = res.body[0];
     expect(ch).toHaveProperty('id');
     expect(ch).toHaveProperty('name');
@@ -62,8 +76,15 @@ describe('GET /api/channels', () => {
 });
 
 describe('GET /api/channels/groups', () => {
-  test('returns only groups of enabled channels', async () => {
+  test('requires viewer auth', async () => {
     const res = await request(app).get('/api/channels/groups');
+    expect(res.status).toBe(401);
+  });
+
+  test('returns only groups of enabled channels', async () => {
+    const res = await request(app)
+      .get('/api/channels/groups')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
     expect(res.body).toContain('News');
@@ -72,6 +93,11 @@ describe('GET /api/channels/groups', () => {
 });
 
 describe('GET /api/channels/m3u', () => {
+  test('does NOT require auth — device-facing export URL for Plex/VLC/etc', async () => {
+    const res = await request(app).get('/api/channels/m3u');
+    expect(res.status).toBe(200);
+  });
+
   test('returns M3U content-type', async () => {
     const res = await request(app).get('/api/channels/m3u');
     expect(res.status).toBe(200);

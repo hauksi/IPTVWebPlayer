@@ -18,6 +18,7 @@ describe('stream proxy security configuration', () => {
 
   test('throws in production when PROXY_SECRET is not configured', () => {
     process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = 'test-production-jwt-secret'; // isolate the PROXY_SECRET guard under test
     delete process.env.PROXY_SECRET;
 
     expect(() => require('../src/routes/stream')).toThrow(/PROXY_SECRET.*insecure default/i);
@@ -25,6 +26,7 @@ describe('stream proxy security configuration', () => {
 
   test('loads in production when PROXY_SECRET is configured', () => {
     process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = 'test-production-jwt-secret';
     process.env.PROXY_SECRET = 'test-production-proxy-secret';
 
     expect(() => require('../src/routes/stream')).not.toThrow();

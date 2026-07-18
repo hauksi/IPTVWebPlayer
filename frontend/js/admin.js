@@ -49,6 +49,7 @@ function showApp() {
   loadEpgAutoSync();
   loadM3uAutoSync(); // #16
   loadEpgChannelPicker();
+  loadUsers();
   populateXmltvUrl();
   renderThemeSelector();
 }
@@ -706,6 +707,124 @@ document.getElementById('add-epg-form').addEventListener('submit', async (e) => 
 document.getElementById('ch-search').addEventListener('input', applyChannelFilters);
 document.getElementById('ch-source-filter').addEventListener('change', updateGroupFilter);
 document.getElementById('ch-group-filter').addEventListener('change', applyChannelFilters);
+
+// ── Users ──────────────────────────────────────────────────────────────────────
+let allUsers = [];
+
+async function loadUsers() {
+  try {
+    allUsers = await api('/admin/users');
+    renderUsersTable();
+  } catch (err) {
+    toast('error', 'Failed to load users: ' + err.message);
+  }
+}
+
+function renderUsersTable() {
+  const tbody = document.getElementById('users-tbody');
+  if (!tbody) return;
+
+  if (allUsers.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="3" style="padding:32px; text-align:center; color:var(--text-faint);">No users yet. Create one above.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = allUsers.map((u) => `
+    <tr>
+      <td style="font-weight:500;">${esc(u.username)}</td>
+      <td class="text-muted text-sm">${esc(formatDate(u.created_at))}</td>
+      <td style="text-align:right;">
+        <button class="btn btn-secondary btn-sm" data-action="set-user-password" data-id="${u.id}" data-username="${esc(u.username)}">Set Password</button>
+        <button class="btn btn-danger btn-sm" data-action="delete-user" data-id="${u.id}" data-username="${esc(u.username)}">Delete</button>
+      </td>
+    </tr>`).join('');
+
+  tbody.querySelectorAll('[data-action="set-user-password"]').forEach((btn) => {
+    btn.addEventListener('click', () => openSetPasswordModal(btn.dataset.id, btn.dataset.username));
+  });
+  tbody.querySelectorAll('[data-action="delete-user"]').forEach((btn) => {
+    btn.addEventListener('click', () => confirmDeleteUser(btn.dataset.id, btn.dataset.username));
+  });
+}
+
+document.getElementById('add-user-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = document.getElementById('new-user-username').value.trim();
+  const password = document.getElementById('new-user-password').value;
+  const btn = e.target.querySelector('button[type=submit]');
+
+  setBtnLoading(btn, true, 'CREATING…');
+  try {
+    await api('/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    toast('success', `User "${username}" created`);
+    e.target.reset();
+    await loadUsers();
+  } catch (err) {
+    toast('error', err.message);
+  } finally {
+    setBtnLoading(btn, false, 'Create User');
+  }
+});
+
+function confirmDeleteUser(id, username) {
+  showConfirm(
+    'Delete User',
+    `Delete user "${username}"? They will no longer be able to sign in.`,
+    async () => {
+      try {
+        await api(`/admin/users/${id}`, { method: 'DELETE' });
+        toast('success', 'User deleted');
+        await loadUsers();
+      } catch (err) {
+        toast('error', 'Delete failed: ' + err.message);
+      }
+    }
+  );
+}
+
+// ── Set password modal ────────────────────────────────────────────────────────
+let setPasswordUserId = null;
+
+function openSetPasswordModal(id, username) {
+  setPasswordUserId = id;
+  document.getElementById('set-password-username').textContent = username;
+  document.getElementById('set-password-value').value = '';
+  document.getElementById('set-password-modal').classList.remove('hidden');
+}
+
+function closeSetPasswordModal() {
+  document.getElementById('set-password-modal').classList.add('hidden');
+  setPasswordUserId = null;
+}
+
+document.getElementById('set-password-close').addEventListener('click', closeSetPasswordModal);
+document.getElementById('set-password-cancel').addEventListener('click', closeSetPasswordModal);
+
+document.getElementById('set-password-confirm').addEventListener('click', async () => {
+  const newPassword = document.getElementById('set-password-value').value;
+  if (!newPassword || newPassword.length < 6) {
+    return toast('error', 'Password must be at least 6 characters');
+  }
+  try {
+    await api(`/admin/users/${setPasswordUserId}/password`, {
+      method: 'PUT',
+      body: JSON.stringify({ password: newPassword }),
+    });
+    toast('success', 'Password updated');
+    closeSetPasswordModal();
+  } catch (err) {
+    toast('error', err.message);
+  }
+});
+
+// Allow Enter key inside the set-password form to submit without a page reload
+document.getElementById('set-password-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  document.getElementById('set-password-confirm').click();
+});
 
 // ── Settings ───────────────────────────────────────────────────────────────────
 document.getElementById('change-pw-form').addEventListener('submit', async (e) => {

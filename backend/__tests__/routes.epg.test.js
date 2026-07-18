@@ -5,14 +5,17 @@ process.env.JWT_SECRET = 'test-secret-epg';
 
 const request = require('supertest');
 const { setupTestDb, teardownTestDb } = require('./helpers/testDb');
+const { signToken } = require('../src/middleware/auth');
 
 let app;
 let db;
+let viewerToken;
 
 beforeAll(() => {
   setupTestDb();
   app = require('../server');
   db = require('../src/db');
+  viewerToken = signToken({ id: 1, username: 'admin' });
 
   // Seed: source + enabled channel with tvg_id
   const srcId = db.createSource('EPG Source', 'url', 'http://example.com/epg.m3u', null);
@@ -54,14 +57,23 @@ afterAll(() => {
 });
 
 describe('GET /api/epg/now', () => {
-  test('returns 200 with a map object', async () => {
+  test('requires viewer auth', async () => {
     const res = await request(app).get('/api/epg/now');
+    expect(res.status).toBe(401);
+  });
+
+  test('returns 200 with a map object', async () => {
+    const res = await request(app)
+      .get('/api/epg/now')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.status).toBe(200);
     expect(typeof res.body).toBe('object');
   });
 
   test('includes current and next programme for seeded channel', async () => {
-    const res = await request(app).get('/api/epg/now');
+    const res = await request(app)
+      .get('/api/epg/now')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.body['EPG_CH1']).toBeDefined();
     expect(res.body['EPG_CH1'].current).not.toBeNull();
     expect(res.body['EPG_CH1'].current.title).toBe('Current Show');
@@ -70,8 +82,15 @@ describe('GET /api/epg/now', () => {
 });
 
 describe('GET /api/epg/schedule', () => {
-  test('returns 200 with from, to, and schedule fields', async () => {
+  test('requires viewer auth', async () => {
     const res = await request(app).get('/api/epg/schedule?hours=4');
+    expect(res.status).toBe(401);
+  });
+
+  test('returns 200 with from, to, and schedule fields', async () => {
+    const res = await request(app)
+      .get('/api/epg/schedule?hours=4')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('from');
     expect(res.body).toHaveProperty('to');
@@ -79,13 +98,17 @@ describe('GET /api/epg/schedule', () => {
   });
 
   test('schedule contains programmes for seeded channel', async () => {
-    const res = await request(app).get('/api/epg/schedule?hours=4');
+    const res = await request(app)
+      .get('/api/epg/schedule?hours=4')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.body.schedule['EPG_CH1']).toBeDefined();
     expect(Array.isArray(res.body.schedule['EPG_CH1'])).toBe(true);
   });
 
   test('hours is capped at 24', async () => {
-    const res = await request(app).get('/api/epg/schedule?hours=999');
+    const res = await request(app)
+      .get('/api/epg/schedule?hours=999')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.status).toBe(200);
     const from = new Date(res.body.from);
     const to   = new Date(res.body.to);
@@ -96,23 +119,38 @@ describe('GET /api/epg/schedule', () => {
 });
 
 describe('GET /api/epg/:channelId', () => {
+  test('requires viewer auth', async () => {
+    const channels = db.getChannels({ enabled: true });
+    const res = await request(app).get(`/api/epg/${channels[0].id}`);
+    expect(res.status).toBe(401);
+  });
+
   test('returns current and next for a valid channel', async () => {
     const channels = db.getChannels({ enabled: true });
     const chId = channels[0].id;
 
-    const res = await request(app).get(`/api/epg/${chId}`);
+    const res = await request(app)
+      .get(`/api/epg/${chId}`)
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('current');
     expect(res.body).toHaveProperty('next');
   });
 
   test('returns 404 for unknown channel id', async () => {
-    const res = await request(app).get('/api/epg/99999');
+    const res = await request(app)
+      .get('/api/epg/99999')
+      .set('Authorization', `Bearer ${viewerToken}`);
     expect(res.status).toBe(404);
   });
 });
 
 describe('GET /api/epg/xmltv', () => {
+  test('does NOT require auth — device-facing export URL for Plex/Emby/etc', async () => {
+    const res = await request(app).get('/api/epg/xmltv');
+    expect(res.status).toBe(200);
+  });
+
   test('returns XML content-type', async () => {
     const res = await request(app).get('/api/epg/xmltv');
     expect(res.status).toBe(200);

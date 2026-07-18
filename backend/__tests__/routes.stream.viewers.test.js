@@ -5,12 +5,15 @@ process.env.JWT_SECRET = 'test-secret-stream-viewers';
 
 const request = require('supertest');
 const { setupTestDb, teardownTestDb } = require('./helpers/testDb');
+const { signToken } = require('../src/middleware/auth');
 
 let app;
+let adminToken;
 
 beforeAll(() => {
   setupTestDb();
   app = require('../server');
+  adminToken = signToken({ id: 1, username: 'admin' });
 });
 
 afterAll(() => {
@@ -36,8 +39,15 @@ describe('stream viewer tracking', () => {
 
     const res = await request(app)
       .get('/api/stream/viewers?ids=1,2,3&excludeSessionId=self-session')
+      .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
 
     expect(res.body).toEqual({ counts: { 1: 1, 2: 1, 3: 0 } });
+  });
+
+  test('GET /api/stream/viewers requires viewer auth', async () => {
+    await request(app)
+      .get('/api/stream/viewers?ids=1')
+      .expect(401);
   });
 });
