@@ -8,15 +8,7 @@ const fs = require('fs');
 const rateLimit = require('express-rate-limit');
 
 const { requireAuth, signToken } = require('../middleware/auth');
-
-// ── Rate limiter: max 10 login attempts per 15 minutes per IP ──────────────────
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many login attempts. Please try again later.' },
-});
+const { requireUserAuth, signUserToken } = require('../middleware/user-auth');
 const db = require('../db');
 const { parseM3u } = require('../m3uParser');
 const { parseXmltv } = require('../xmltvParser');
@@ -26,7 +18,24 @@ const m3uScheduler = require('../m3uScheduler'); // #16
 
 const router = express.Router();
 
-// Configure multer for M3U file uploads
+// ── Rate limiter: max 10 login attempts per 15 minutes per IP ──────────────────
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please try again later.' },
+});
+
+// ── Rate limiter: max 50 user creation attempts per 15 minutes per IP ──────────────────
+const userCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 50,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many user creation attempts. Please try again later.' },
+});
+
 const UPLOAD_DIR = path.join(__dirname, '../../../uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -43,7 +52,7 @@ const upload = multer({
   },
 });
 
-// ── Auth ───────────────────────────────────────────────────────────────────────
+// ── Auth ───────────────────────────────────────────────────────────────────────────────
 
 router.post('/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body;
@@ -62,7 +71,28 @@ router.post('/login', loginLimiter, async (req, res) => {
   }
 
   const token = signToken({ id: admin.id, username: admin.username });
-  res.json({ token, username: admin.username });
+  res.json({ token, username: admin.username, isAdmin: true });
+});
+
+// User login endpoint
+router.post('/user/login', loginLimiter, async (req, res) => {
+  const { username, password } = req.body;
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Username and password required' });
+  }
+
+  const user = db.getUserByUsername(username);
+  if (!user) {
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
+  const valid = await bcrypt.compare(password, user.password_hash);
+  if (!valid) {
+    return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
+  const token = signUserToken({ id: user.id, username: user.username });
+  res.json({ token, username: user.username, isAdmin: false });
 });
 
 router.put('/password', requireAuth, async (req, res) => {
@@ -83,6 +113,44 @@ router.put('/password', requireAuth, async (req, res) => {
   const hash = await bcrypt.hash(newPassword, 10);
   db.updateAdminPassword(admin.id, hash);
   res.json({ message: 'Password updated successfully' });
+});
+
+// ── User management ────────────────────────────────────────────────────────────────
+
+router.get('/users', requireAuth, (_req, res) => {
+  res.json(db.getAllUsers());
+});
+
+router.post('/users', requireAuth, userCreateLimiter, async (req, res) => {
+  const { username, password } = req.body;
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Username and password required' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  }
+
+  // Check if user already exists
+  const existingUser = db.getUserByUsername(username);
+  if (existingUser) {
+    return res.status(400).json({ error: 'Username already exists' });
+  }
+
+  const hash = await bcrypt.hash(password, 10);
+  const userId = db.createUser(username, hash);
+  
+  res.status(201).json({ id: userId, username: username });
+});
+
+router.delete('/users/:id', requireAuth, (req, res) => {
+  const userId = req.params.id;
+  const user = db.getUserById(userId);
+  if (!user) {
+    return res.status(404).json({ error: 'User not found' });
+  }
+
+  db.deleteUser(userId);
+  res.json({ message: 'User deleted' });
 });
 
 // ── Sources ────────────────────────────────────────────────────────────────────
@@ -257,10 +325,10 @@ router.post('/epg/sources/:id/sync', requireAuth, async (req, res) => {
     const { programmes } = parseXmltv(content);
     db.replaceProgrammes(source.id, programmes);
     db.updateEpgSourceSynced(source.id, programmes.length);
-    console.log(`[EPG Sync] ✓ "${source.name}" — ${programmes.length} programmes synced`);
+    console.log(`[EPG Sync] ✓ \"${source.name}\" — ${programmes.length} programmes synced`);
     res.json({ message: `Synced ${programmes.length} programmes`, count: programmes.length });
   } catch (err) {
-    console.error(`[EPG Sync] ✗ "${source.name}" — ${err.message}`);
+    console.error(`[EPG Sync] ✗ \"${source.name}\" — ${err.message}`);
     res.status(500).json({ error: `Failed to sync EPG: ${err.message}` });
   }
 });

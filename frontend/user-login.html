@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>User Login - IPTV Web Player</title>
+    <link rel="stylesheet" href="/css/main.css">
+</head>
+<body class="bg-gray-900 text-white">
+    <div class="min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-md">
+            <div class="bg-gray-800 rounded-lg shadow-xl p-8">
+                <div class="text-center mb-8">
+                    <h1 class="text-3xl font-bold mb-2">IPTV Web Player</h1>
+                    <p class="text-gray-400">User Login</p>
+                </div>
+                
+                <form id="userLoginForm" class="space-y-6">
+                    <div>
+                        <label for="userUsername" class="block text-sm font-medium text-gray-300 mb-1">Username</label>
+                        <input 
+                            id="userUsername" 
+                            type="text" 
+                            required
+                            class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            placeholder="Enter your username"
+                        >
+                    </div>
+                    
+                    <div>
+                        <label for="userPassword" class="block text-sm font-medium text-gray-300 mb-1">Password</label>
+                        <input 
+                            id="userPassword" 
+                            type="password" 
+                            required
+                            class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            placeholder="Enter your password"
+                        >
+                    </div>
+                    
+                    <div id="userLoginError" class="text-red-500 text-sm hidden"></div>
+                    
+                    <button 
+                        type="submit" 
+                        class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition duration-200"
+                    >
+                        Login
+                    </button>
+                </form>
+                
+                <div class="mt-6 text-center">
+                    <a href="/" class="text-blue-400 hover:text-blue-300 text-sm">← Back to Player</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const userLoginForm = document.getElementById('userLoginForm');
+            const userLoginError = document.getElementById('userLoginError');
+            
+            userLoginForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                
+                const username = document.getElementById('userUsername').value;
+                const password = document.getElementById('userPassword').value;
+                
+                // Clear previous errors
+                userLoginError.classList.add('hidden');
+                userLoginError.textContent = '';
+                
+                try {
+                    const response = await fetch('/api/admin/user/login', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ username, password })
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (response.ok) {
+                        // Store the token in localStorage
+                        localStorage.setItem('userToken', data.token);
+                        localStorage.setItem('currentUser', data.username);
+                        
+                        // Redirect to the player
+                        window.location.href = '/';
+                    } else {
+                        // Show error message
+                        userLoginError.textContent = data.error || 'Invalid username or password';
+                        userLoginError.classList.remove('hidden');
+                    }
+                } catch (error) {
+                    console.error('Login error:', error);
+                    userLoginError.textContent = 'Network error. Please try again.';
+                    userLoginError.classList.remove('hidden');
+                }
+            });
+        });
+    </script>
+</body>
+</html>
