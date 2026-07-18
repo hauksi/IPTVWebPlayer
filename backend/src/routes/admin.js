@@ -153,6 +153,25 @@ router.delete('/users/:id', requireAuth, (req, res) => {
   res.json({ message: 'User deleted' });
 });
 
+// Admin sets/resets a user's password directly (no current-password needed —
+// this is an admin action, not the user changing their own password).
+router.put('/users/:id/password', requireAuth, async (req, res) => {
+  const userId = req.params.id;
+  const user = db.getUserById(userId);
+  if (!user) {
+    return res.status(404).json({ error: 'User not found' });
+  }
+
+  const { password } = req.body;
+  if (!password || password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters' });
+  }
+
+  const hash = await bcrypt.hash(password, 10);
+  db.updateUserPassword(userId, hash);
+  res.json({ message: 'Password updated' });
+});
+
 // ── Sources ────────────────────────────────────────────────────────────────────
 
 router.get('/sources', requireAuth, (_req, res) => {

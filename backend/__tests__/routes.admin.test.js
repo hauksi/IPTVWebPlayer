@@ -37,6 +37,15 @@ async function loginAdmin(username = 'admin', password = 'admin123') {
   return res.body.token;
 }
 
+// Signs an admin token directly (bypassing the rate-limited /login route)
+// for test setup that isn't itself testing the login flow. Using the real
+// endpoint in every beforeAll would exhaust the 10-attempts/15min limiter
+// shared across this whole test file.
+function adminTokenFor(username = 'admin') {
+  const { signToken } = require('../src/middleware/auth');
+  return signToken({ id: 1, username });
+}
+
 // ── Admin: login ───────────────────────────────────────────────────────────────
 
 describe('POST /api/admin/login', () => {
@@ -94,7 +103,7 @@ describe('Sources CRUD', () => {
   let createdSourceId;
 
   beforeAll(async () => {
-    token = await loginAdmin();
+    token = adminTokenFor();
   });
 
   test('GET /api/admin/sources returns empty array initially', async () => {
@@ -155,7 +164,7 @@ describe('Channel enable/disable', () => {
   let channelId;
 
   beforeAll(async () => {
-    token = await loginAdmin();
+    token = adminTokenFor();
 
     // Create a source then insert a channel directly via the DB
     const srcRes = await request(app)
@@ -206,7 +215,7 @@ describe('User management', () => {
   let adminToken;
 
   beforeAll(async () => {
-    adminToken = await loginAdmin();
+    adminToken = adminTokenFor();
   });
 
   test('POST /api/admin/users creates a new user', async () => {
@@ -288,6 +297,86 @@ describe('User management', () => {
       .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(404);
   });
+
+  test('PUT /api/admin/users/:id/password sets a new password an admin defines', async () => {
+    const createRes = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'resetpw', password: 'original123' });
+    const userId = createRes.body.id;
+
+    const res = await request(app)
+      .put(`/api/admin/users/${userId}/password`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ password: 'brandnewpass' });
+    expect(res.status).toBe(200);
+
+    // Verify the new hash actually validates against the new password and
+    // not the old one, without going through the rate-limited login route.
+    const db = require('../src/db');
+    const bcrypt = require('bcryptjs');
+    const user = db.getUserById(userId);
+    expect(await bcrypt.compare('brandnewpass', user.password_hash)).toBe(true);
+    expect(await bcrypt.compare('original123', user.password_hash)).toBe(false);
+  });
+
+  test('PUT /api/admin/users/:id/password rejects short passwords', async () => {
+    const createRes = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'shortreset', password: 'original123' });
+    const userId = createRes.body.id;
+
+    const res = await request(app)
+      .put(`/api/admin/users/${userId}/password`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ password: '123' });
+    expect(res.status).toBe(400);
+  });
+
+  test('PUT /api/admin/users/:id/password returns 404 for unknown user', async () => {
+    const res = await request(app)
+      .put('/api/admin/users/999999/password')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ password: 'validpassword' });
+    expect(res.status).toBe(404);
+  });
+
+  test('PUT /api/admin/users/:id/password requires admin auth', async () => {
+    const res = await request(app)
+      .put('/api/admin/users/1/password')
+      .send({ password: 'validpassword' });
+    expect(res.status).toBe(401);
+  });
+
+  test('a regular user token cannot access admin-only routes (role separation)', async () => {
+    // Sign a user-role token directly rather than going through the
+    // rate-limited /user/login route (avoids exhausting the login limiter
+    // shared across this file's tests).
+    const { signUserToken } = require('../src/middleware/user-auth');
+    const userToken = signUserToken({ id: 999, username: 'roletest' });
+
+    const res = await request(app)
+      .get('/api/admin/users')
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(res.status).toBe(403);
+  });
+
+  test('an admin token cannot be used against user-only routes (role separation)', async () => {
+    // requireUserAuth is used for e.g. future user-scoped endpoints; verify
+    // an admin token is rejected there just as a user token is rejected by requireAuth.
+    const { requireUserAuth } = require('../src/middleware/user-auth');
+    const req = { headers: { authorization: `Bearer ${adminToken}` } };
+    const res = {
+      _status: null, _body: null,
+      status(c) { this._status = c; return this; },
+      json(b) { this._body = b; return this; },
+    };
+    const next = jest.fn();
+    requireUserAuth(req, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res._status).toBe(403);
+  });
 });
 
 // ── EPG channel picker (manual mapping support) ─────────────────────────────────
@@ -297,7 +386,7 @@ describe('EPG channels picker', () => {
   const db = require('../src/db');
 
   beforeAll(async () => {
-    adminToken = await loginAdmin();
+    adminToken = adminTokenFor();
   });
 
   test('GET /api/admin/epg/channels requires admin auth', async () => {

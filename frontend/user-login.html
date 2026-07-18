@@ -85,9 +85,13 @@
                         // Store the token in localStorage
                         localStorage.setItem('userToken', data.token);
                         localStorage.setItem('currentUser', data.username);
-                        
-                        // Redirect to the player
-                        window.location.href = '/';
+
+                        // Redirect back to wherever the user was headed (the
+                        // auth gate on / and /guide appends ?next=<path> when
+                        // it bounces an unauthenticated visitor here).
+                        const params = new URLSearchParams(window.location.search);
+                        const next = params.get('next');
+                        window.location.href = (next && next.startsWith('/')) ? next : '/';
                     } else {
                         // Show error message
                         userLoginError.textContent = data.error || 'Invalid username or password';

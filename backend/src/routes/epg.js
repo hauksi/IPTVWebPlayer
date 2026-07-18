@@ -3,6 +3,7 @@
 const express = require('express');
 const db = require('../db');
 const { effectiveTvgId, computeOutputIds } = require('../epgIdMapper');
+const { requireViewerAuth } = require('../middleware/viewer-auth');
 
 const router = express.Router();
 
@@ -11,7 +12,7 @@ const router = express.Router();
  * Returns a map of { [tvgId]: { current, next } } for all channels that have EPG data.
  * Used by the player to bulk-load "now playing" info for the channel list.
  */
-router.get('/now', (_req, res) => {
+router.get('/now', requireViewerAuth, (_req, res) => {
   try {
     const map = db.getNowPlayingMap();
     res.json(map);
@@ -26,7 +27,7 @@ router.get('/now', (_req, res) => {
  * dayOffset=0 (default) = today, +1 = tomorrow, -1 = yesterday.
  * hours capped at 24 per request.
  */
-router.get('/schedule', (req, res) => {
+router.get('/schedule', requireViewerAuth, (req, res) => {
   const hours      = Math.min(Math.max(parseInt(req.query.hours) || 4, 1), 24); // #18 raised cap to 24
   const dayOffset  = Math.max(-7, Math.min(7, parseInt(req.query.dayOffset) || 0)); // #18
   const now        = new Date();
@@ -161,7 +162,7 @@ function x(str) {
  * Returns { current, next } programme for a specific channel (looked up by its DB id).
  * The channel's tvg_id is used to match against the XMLTV programme data.
  */
-router.get('/:channelId', (req, res) => {
+router.get('/:channelId', requireViewerAuth, (req, res) => {
   const channel = db.getChannel(req.params.channelId);
   if (!channel) return res.status(404).json({ error: 'Channel not found' });
 

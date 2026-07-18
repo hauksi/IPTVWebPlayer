@@ -38,7 +38,19 @@ describe('requireAuth middleware', () => {
     requireAuth(req, res, next);
 
     expect(next).toHaveBeenCalled();
-    expect(req.admin).toMatchObject({ id: 1, username: 'admin' });
+    expect(req.admin).toMatchObject({ id: 1, username: 'admin', role: 'admin' });
+  });
+
+  test('rejects a regular-user token with 403 (role separation)', () => {
+    const { signUserToken } = require('../src/middleware/user-auth');
+    const token = signUserToken({ id: 2, username: 'jane' });
+    const { req, res } = makeReqRes(token);
+    const next = jest.fn();
+
+    requireAuth(req, res, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res._status).toBe(403);
   });
 
   test('returns 401 when Authorization header is missing', () => {
