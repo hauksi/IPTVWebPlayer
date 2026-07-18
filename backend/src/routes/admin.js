@@ -322,15 +322,22 @@ router.post('/epg/sources/:id/sync', requireAuth, async (req, res) => {
 
   try {
     const content = await fetchText(source.url);
-    const { programmes } = parseXmltv(content);
+    const { channels, programmes } = parseXmltv(content);
     db.replaceProgrammes(source.id, programmes);
+    db.replaceEpgChannels(source.id, channels);
     db.updateEpgSourceSynced(source.id, programmes.length);
-    console.log(`[EPG Sync] ✓ \"${source.name}\" — ${programmes.length} programmes synced`);
-    res.json({ message: `Synced ${programmes.length} programmes`, count: programmes.length });
+    console.log(`[EPG Sync] ✓ \"${source.name}\" — ${programmes.length} programmes, ${channels.length} channels synced`);
+    res.json({ message: `Synced ${programmes.length} programmes`, count: programmes.length, channelCount: channels.length });
   } catch (err) {
     console.error(`[EPG Sync] ✗ \"${source.name}\" — ${err.message}`);
     res.status(500).json({ error: `Failed to sync EPG: ${err.message}` });
   }
+});
+
+// GET /api/admin/epg/channels?search=  — searchable list of known EPG ids
+// from synced feeds, used to power the manual channel-mapping picker.
+router.get('/epg/channels', requireAuth, (req, res) => {
+  res.json(db.getEpgChannels(req.query.search || ''));
 });
 
 // ── EPG auto-sync info & manual sync-all ──────────────────────────────────────

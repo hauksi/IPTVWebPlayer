@@ -162,7 +162,9 @@
       <div style="margin-top:40px; padding-top:28px; border-top:1px solid var(--border);">
         <h2 style="font-size:18px; font-weight:700; margin-bottom:6px;">EPG Sources <span class="badge badge-blue" style="font-size:11px; vertical-align:middle;">XMLTV</span></h2>
         <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">
-          Add an XMLTV URL to load programme schedule data. The EPG is matched to channels via their <code style="background:var(--surface3);padding:1px 5px;border-radius:4px;">tvg-id</code>.
+          Add an XMLTV URL to load programme schedule data. The EPG is matched to channels via their <code style="background:var(--surface3);padding:1px 5px;border-radius:4px;">tvg-id</code> —
+          set it per-channel below in the <a href="#" onclick="document.querySelector('[data-section=channels]').click(); return false;">Channels</a> tab (pick from a synced feed, or type your own).
+          Mapping the <strong>same</strong> EPG id to more than one channel is supported — each shared channel is exported with a unique synthetic id so Plex still treats them as separate guide entries.
         </p>
 
         <div class="card" style="max-width:520px;">

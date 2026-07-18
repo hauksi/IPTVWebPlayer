@@ -87,6 +87,17 @@ function setupTestDb() {
 
     CREATE INDEX IF NOT EXISTS idx_programmes_channel_time
       ON programmes(channel_tvg_id, start_time, end_time);
+
+    CREATE TABLE IF NOT EXISTS epg_channels (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      epg_source_id INTEGER REFERENCES epg_sources(id) ON DELETE CASCADE,
+      tvg_id TEXT NOT NULL,
+      display_name TEXT DEFAULT '',
+      icon TEXT DEFAULT '',
+      UNIQUE(epg_source_id, tvg_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_epg_channels_tvg_id ON epg_channels(tvg_id);
   `);
 
   // Insert a default admin user

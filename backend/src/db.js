@@ -92,6 +92,20 @@ function initDb() {
 
     CREATE INDEX IF NOT EXISTS idx_programmes_channel_time
       ON programmes(channel_tvg_id, start_time, end_time);
+
+    -- The list of <channel> entries advertised by a synced XMLTV feed.
+    -- Lets the admin UI show a searchable "what EPG ids actually exist"
+    -- picker instead of a blind free-text tvg-id box.
+    CREATE TABLE IF NOT EXISTS epg_channels (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      epg_source_id INTEGER REFERENCES epg_sources(id) ON DELETE CASCADE,
+      tvg_id TEXT NOT NULL,
+      display_name TEXT DEFAULT '',
+      icon TEXT DEFAULT '',
+      UNIQUE(epg_source_id, tvg_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_epg_channels_tvg_id ON epg_channels(tvg_id);
   `);
 
   // Create default admin user if none exists
@@ -308,6 +322,45 @@ function replaceProgrammes(epgSourceId, programmes) {
 }
 
 /**
+ * Replace the set of EPG channel entries (<channel> elements) advertised by
+ * an XMLTV feed. Used purely to power the admin "pick from known EPG ids"
+ * UI — has no bearing on programme matching itself.
+ */
+function replaceEpgChannels(epgSourceId, channels) {
+  const database = getDb();
+  const run = database.transaction((rows) => {
+    database.prepare('DELETE FROM epg_channels WHERE epg_source_id = ?').run(epgSourceId);
+    const insert = database.prepare(
+      `INSERT INTO epg_channels (epg_source_id, tvg_id, display_name, icon)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(epg_source_id, tvg_id) DO UPDATE SET
+         display_name = excluded.display_name,
+         icon         = excluded.icon`
+    );
+    for (const ch of rows) {
+      if (!ch.id) continue;
+      insert.run(epgSourceId, ch.id, ch.displayName || '', ch.icon || '');
+    }
+  });
+  run(channels);
+}
+
+/**
+ * List known EPG channel ids across all synced feeds, optionally filtered
+ * by a search term matched against tvg_id or display_name.
+ */
+function getEpgChannels(search) {
+  let query = 'SELECT ec.*, es.name AS source_name FROM epg_channels ec JOIN epg_sources es ON es.id = ec.epg_source_id WHERE 1=1';
+  const params = [];
+  if (search) {
+    query += ' AND (ec.tvg_id LIKE ? OR ec.display_name LIKE ?)';
+    params.push(`%${search}%`, `%${search}%`);
+  }
+  query += ' ORDER BY ec.display_name, ec.tvg_id LIMIT 500';
+  return getDb().prepare(query).all(...params);
+}
+
+/**
  * Get current and next programme for a channel by its DB id.
  * Uses tvg_id_override if set, otherwise falls back to tvg_id. (#6)
  */
@@ -439,6 +492,8 @@ module.exports = {
   deleteEpgSource,
   updateEpgSourceSynced,
   replaceProgrammes,
+  replaceEpgChannels,
+  getEpgChannels,
   getProgrammesForChannel,
   getNowPlayingMap,
 };

@@ -9,6 +9,7 @@ let allChannels = [];
 let filteredChannels = [];
 let currentPage = 1;
 const PAGE_SIZE = 50;
+let epgChannelPickerLoaded = false; // lazy-load the (possibly large) EPG id list once
 
 // ── Elements ───────────────────────────────────────────────────────────────────
 const loginScreen  = document.getElementById('login-screen');
@@ -47,6 +48,7 @@ function showApp() {
   loadEpgSources();
   loadEpgAutoSync();
   loadM3uAutoSync(); // #16
+  loadEpgChannelPicker();
   populateXmltvUrl();
   renderThemeSelector();
 }
@@ -311,13 +313,15 @@ function renderChannelsTable() {
   const totalEnabled = filteredChannels.filter((c) => c.enabled).length;
   countEl.textContent = `${totalEnabled} / ${total} enabled`;
 
+  const sharedTvgIds = computeSharedTvgIds();
+
   const start = (currentPage - 1) * PAGE_SIZE;
   const page  = filteredChannels.slice(start, start + PAGE_SIZE);
 
   if (page.length === 0) {
     tbody.innerHTML = '<tr><td colspan="6" style="padding:32px; text-align:center; color:var(--text-faint);">No channels found</td></tr>';
   } else {
-    tbody.innerHTML = page.map((ch) => channelRowHtml(ch)).join('');
+    tbody.innerHTML = page.map((ch) => channelRowHtml(ch, sharedTvgIds)).join('');
 
     // Bind toggle events
     tbody.querySelectorAll('.ch-toggle').forEach((toggle) => {
@@ -358,13 +362,16 @@ function renderChannelsTable() {
             method: 'PUT',
             body: JSON.stringify({ tvgIdOverride: val }),
           });
-          input.dataset.orig = val;
-          input.style.borderColor = val ? 'var(--accent)' : '';
-          saveBtn.style.display = 'none';
           // Update in-memory state
           const ch = allChannels.find((c) => String(c.id) === id);
           if (ch) ch.tvg_id_override = val;
+          const fCh = filteredChannels.find((c) => String(c.id) === id);
+          if (fCh) fCh.tvg_id_override = val;
           toast('success', val ? `EPG ID set to "${val}"` : 'EPG ID override cleared');
+          // Re-render so the SHARED badge / dummy-id preview reflects the
+          // new mapping across every row that shares this EPG id, not just
+          // the row that was just edited.
+          renderChannelsTable();
         } catch (err) {
           toast('error', 'Failed to save: ' + err.message);
         }
@@ -375,7 +382,7 @@ function renderChannelsTable() {
   renderPagination(total);
 }
 
-function channelRowHtml(ch) {
+function channelRowHtml(ch, sharedTvgIds) {
   const logo = ch.logo
     ? `<img class="ch-logo" src="${esc(ch.logo)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
     : '';
@@ -383,6 +390,8 @@ function channelRowHtml(ch) {
   const placeholderStyle = ch.logo ? 'style="display:none"' : '';
   const effectiveTvgId = ch.tvg_id_override || ch.tvg_id || '';
   const hasOverride = !!ch.tvg_id_override;
+  const isShared = effectiveTvgId && sharedTvgIds && sharedTvgIds.has(effectiveTvgId);
+  const dummyOutputId = isShared ? `${effectiveTvgId}__ch${ch.id}` : effectiveTvgId;
 
   return `
     <tr>
@@ -398,12 +407,17 @@ function channelRowHtml(ch) {
       <td class="text-muted text-sm">${esc(getSourceName(ch.source_id))}</td>
       <td>
         <div class="tvg-id-wrap">
-          <input class="tvg-id-input" data-id="${ch.id}" data-orig="${esc(effectiveTvgId)}"
+          <input class="tvg-id-input" list="epg-channel-options" data-id="${ch.id}" data-orig="${esc(effectiveTvgId)}"
             value="${esc(effectiveTvgId)}" placeholder="${esc(ch.tvg_id || 'none')}"
-            title="EPG ID (tvg-id). Edit to override the M3U value."
+            title="EPG ID (tvg-id). Pick from a synced EPG feed or type your own to override the M3U value."
             style="${hasOverride ? 'border-color:var(--accent);' : ''}">
           <button class="btn btn-secondary btn-sm tvg-id-save" data-id="${ch.id}" style="display:none;">✓</button>
         </div>
+        ${isShared ? `
+          <div class="text-sm text-faint" style="margin-top:4px;" title="Multiple channels map to this EPG id — each gets a unique synthetic id in the exported guide so Plex treats them as separate channels.">
+            <span class="badge badge-blue" style="font-size:10px;">SHARED</span>
+            → outputs as <code style="background:var(--surface3);padding:0 4px;border-radius:3px;">${esc(dummyOutputId)}</code>
+          </div>` : ''}
       </td>
       <td style="text-align:center;">
         <label class="toggle">
@@ -506,6 +520,7 @@ async function syncAllM3u(btn) {
 
 // ── EPG Sources ────────────────────────────────────────────────────────────────
 let allEpgSources = [];
+let epgChannelOptions = []; // known {tvg_id, display_name, source_name} from synced feeds
 
 async function loadEpgSources() {
   try {
@@ -514,6 +529,50 @@ async function loadEpgSources() {
   } catch (err) {
     toast('error', 'Failed to load EPG sources: ' + err.message);
   }
+}
+
+// Loads the list of known EPG ids across all synced feeds, used to power
+// the searchable channel-mapping datalist instead of a blind free-text box.
+async function loadEpgChannelPicker() {
+  try {
+    epgChannelOptions = await api('/admin/epg/channels');
+    renderEpgChannelDatalist();
+    epgChannelPickerLoaded = true;
+  } catch (err) {
+    // Non-fatal — the tvg-id input still works as free-text without this.
+    console.warn('Failed to load EPG channel picker:', err.message);
+  }
+}
+
+function renderEpgChannelDatalist() {
+  let datalist = document.getElementById('epg-channel-options');
+  if (!datalist) {
+    datalist = document.createElement('datalist');
+    datalist.id = 'epg-channel-options';
+    document.body.appendChild(datalist);
+  }
+  datalist.innerHTML = epgChannelOptions
+    .map((c) => `<option value="${esc(c.tvg_id)}">${esc(c.display_name || c.tvg_id)} — ${esc(c.source_name)}</option>`)
+    .join('');
+}
+
+/**
+ * Computes which effective tvg-ids are currently used by more than one
+ * enabled channel, so the table can flag them as "shared" and show the
+ * dummy id that will actually be exported (see backend/src/epgIdMapper.js
+ * for the matching export-time logic).
+ */
+function computeSharedTvgIds() {
+  const counts = new Map();
+  for (const ch of allChannels) {
+    if (!ch.enabled) continue;
+    const effective = (ch.tvg_id_override && ch.tvg_id_override.trim()) ? ch.tvg_id_override.trim() : (ch.tvg_id || '');
+    if (!effective) continue;
+    counts.set(effective, (counts.get(effective) || 0) + 1);
+  }
+  const shared = new Set();
+  for (const [id, count] of counts) if (count > 1) shared.add(id);
+  return shared;
 }
 
 async function loadEpgAutoSync() {
@@ -540,6 +599,7 @@ async function syncAllEpg(btn) {
     setTimeout(async () => {
       await loadEpgSources();
       await loadEpgAutoSync();
+      await loadEpgChannelPicker();
     }, 3000);
   } catch (err) {
     toast('error', 'Sync All failed: ' + err.message);
@@ -594,6 +654,7 @@ async function syncEpgSource(id, btn) {
     const data = await api(`/admin/epg/sources/${id}/sync`, { method: 'POST' });
     toast('success', `Synced ${(data.count || 0).toLocaleString()} programmes`);
     await loadEpgSources();
+    await loadEpgChannelPicker();
   } catch (err) {
     toast('error', 'EPG sync failed: ' + err.message);
   } finally {

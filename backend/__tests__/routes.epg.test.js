@@ -131,3 +131,53 @@ describe('GET /api/epg/xmltv', () => {
     expect(res.text).not.toMatch(/&(?!amp;|lt;|gt;|quot;|#)/);
   });
 });
+
+describe('GET /api/epg/xmltv — shared EPG id dummy mapping', () => {
+  beforeAll(() => {
+    // Two more channels both pointing at the same source EPG id as EPG_CH1
+    // via tvg_id_override, to exercise the dummy-id path end-to-end.
+    const srcId = db.createSource('Dup EPG Source', 'url', 'http://example.com/dup.m3u', null);
+    const chA = db.upsertChannel(srcId, {
+      tvgId: '', tvgName: 'Dup A', name: 'Dup Channel A',
+      logo: '', groupTitle: 'Dup', streamUrl: 'http://stream.example.com/dupA',
+    });
+    const chB = db.upsertChannel(srcId, {
+      tvgId: '', tvgName: 'Dup B', name: 'Dup Channel B',
+      logo: '', groupTitle: 'Dup', streamUrl: 'http://stream.example.com/dupB',
+    });
+    db.setChannelTvgIdOverride(chA, 'EPG_CH1');
+    db.setChannelTvgIdOverride(chB, 'EPG_CH1');
+    db.setChannelEnabled(chA, true);
+    db.setChannelEnabled(chB, true);
+  });
+
+  test('emits distinct dummy channel ids for channels sharing a source id', async () => {
+    const res = await request(app).get('/api/epg/xmltv');
+    const ids = [...res.text.matchAll(/<channel id="([^"]*)">/g)].map((m) => m[1]);
+    const dummyIds = ids.filter((id) => id.startsWith('EPG_CH1__ch'));
+    // All 3 channels now share the same source id (original EPG_CH1 + 2 dups),
+    // so all 3 get distinct dummy ids — none keeps the bare "EPG_CH1" id.
+    expect(dummyIds.length).toBe(3);
+    expect(new Set(dummyIds).size).toBe(3);
+  });
+
+  test('each dummy channel gets its own full programme schedule', async () => {
+    const res = await request(app).get('/api/epg/xmltv');
+    const dummyIds = [...res.text.matchAll(/<channel id="([^"]*)">/g)]
+      .map((m) => m[1])
+      .filter((id) => id.startsWith('EPG_CH1__ch'));
+
+    for (const id of dummyIds) {
+      const progCount = res.text.split(`channel="${id}"`).length - 1;
+      expect(progCount).toBe(2); // Current Show + Next Show, seeded in beforeAll above
+    }
+  });
+
+  test('all channels sharing the source id get a dummy id — none is dropped', async () => {
+    const res = await request(app).get('/api/epg/xmltv');
+    const ids = [...res.text.matchAll(/<channel id="([^"]*)">/g)].map((m) => m[1]);
+    const relatedIds = ids.filter((id) => id === 'EPG_CH1' || id.startsWith('EPG_CH1__ch'));
+    expect(relatedIds.length).toBe(3); // original + 2 dup channels, all present with dummy ids
+    expect(relatedIds).not.toContain('EPG_CH1'); // bare id no longer emitted once shared
+  });
+});

@@ -289,3 +289,55 @@ describe('User management', () => {
     expect(res.status).toBe(404);
   });
 });
+
+// ── EPG channel picker (manual mapping support) ─────────────────────────────────
+
+describe('EPG channels picker', () => {
+  let adminToken;
+  const db = require('../src/db');
+
+  beforeAll(async () => {
+    adminToken = await loginAdmin();
+  });
+
+  test('GET /api/admin/epg/channels requires admin auth', async () => {
+    const res = await request(app).get('/api/admin/epg/channels');
+    expect(res.status).toBe(401);
+  });
+
+  test('replaceEpgChannels stores entries queryable via GET /api/admin/epg/channels', async () => {
+    const epgSrcId = db.createEpgSource('Picker EPG', 'http://example.com/picker.xml');
+    db.replaceEpgChannels(epgSrcId, [
+      { id: 'sport1.uk', displayName: 'Sport One', icon: 'http://logo/sport1.png' },
+      { id: 'news1.uk', displayName: 'News One', icon: '' },
+    ]);
+
+    const res = await request(app)
+      .get('/api/admin/epg/channels')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(200);
+    const ids = res.body.map((c) => c.tvg_id);
+    expect(ids).toContain('sport1.uk');
+    expect(ids).toContain('news1.uk');
+  });
+
+  test('search filters by tvg_id or display_name', async () => {
+    const res = await request(app)
+      .get('/api/admin/epg/channels?search=sport')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.some((c) => c.tvg_id === 'sport1.uk')).toBe(true);
+    expect(res.body.some((c) => c.tvg_id === 'news1.uk')).toBe(false);
+  });
+
+  test('replaceEpgChannels is idempotent — re-syncing replaces rather than duplicating', async () => {
+    const epgSrcId = db.createEpgSource('Idempotent EPG', 'http://example.com/idem.xml');
+    db.replaceEpgChannels(epgSrcId, [{ id: 'a.id', displayName: 'A', icon: '' }]);
+    db.replaceEpgChannels(epgSrcId, [{ id: 'a.id', displayName: 'A Updated', icon: '' }]);
+
+    const all = db.getEpgChannels('A Updated');
+    const matches = all.filter((c) => c.tvg_id === 'a.id' && c.epg_source_id === epgSrcId);
+    expect(matches.length).toBe(1);
+    expect(matches[0].display_name).toBe('A Updated');
+  });
+});
