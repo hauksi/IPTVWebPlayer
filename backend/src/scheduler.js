@@ -37,10 +37,11 @@ async function syncAll() {
   for (const source of sources) {
     try {
       const content = await fetchText(source.url);
-      const { programmes } = parseXmltv(content);
+      const { channels, programmes } = parseXmltv(content);
       db.replaceProgrammes(source.id, programmes);
+      db.replaceEpgChannels(source.id, channels);
       db.updateEpgSourceSynced(source.id, programmes.length);
-      console.log(`[EPG Scheduler] ✓ "${source.name}" — ${programmes.length} programmes`);
+      console.log(`[EPG Scheduler] ✓ "${source.name}" — ${programmes.length} programmes, ${channels.length} channels`);
     } catch (err) {
       console.error(`[EPG Scheduler] ✗ "${source.name}" — ${err.message}`);
     }

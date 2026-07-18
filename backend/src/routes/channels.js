@@ -2,6 +2,7 @@
 
 const express = require('express');
 const db = require('../db');
+const { effectiveTvgId, computeOutputIds } = require('../epgIdMapper');
 
 const router = express.Router();
 
@@ -27,9 +28,15 @@ router.get('/m3u', (req, res) => {
   const channels = db.getChannels({ enabled: true });
   const baseUrl = `${req.protocol}://${req.get('host')}`;
 
+  // Use the same effective-id + dummy-id logic as the XMLTV export so the
+  // M3U tvg-id always matches what /api/epg/xmltv advertises for the same
+  // channel (previously this used the raw tvg_id, ignoring overrides).
+  const outputIds = computeOutputIds(channels.filter((ch) => effectiveTvgId(ch)));
+
   let m3u = '#EXTM3U\n';
   for (const ch of channels) {
-    const tvgId   = (ch.tvg_id      || '').replace(/"/g, '');
+    const mapped  = outputIds.get(ch.id);
+    const tvgId   = (mapped ? mapped.outputId : '').replace(/"/g, '');
     const tvgName = (ch.tvg_name    || ch.name).replace(/"/g, '');
     const logo    = (ch.logo        || '').replace(/"/g, '');
     const group   = (ch.group_title || '').replace(/"/g, '');
