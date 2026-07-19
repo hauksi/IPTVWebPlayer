@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { URL } = require('url');
 
 const db = require('../db');
-const { requireViewerAuth } = require('../middleware/viewer-auth');
+const { requireAuth } = require('../middleware/auth');
 
 const PROXY_SECRET = process.env.PROXY_SECRET || 'fallback-proxy-secret';
 
@@ -160,7 +160,7 @@ const streamRouter = express.Router();
  * Returns active viewer counts for multiple channels in one request.
  * Browser-only (used by the web player's channel list) — gated.
  */
-streamRouter.get('/viewers', requireViewerAuth, (req, res) => {
+streamRouter.get('/viewers', requireAuth, (req, res) => {
   const ids = String(req.query.ids || '')
     .split(',')
     .map((id) => Number(id.trim()))
@@ -180,7 +180,7 @@ streamRouter.get('/viewers', requireViewerAuth, (req, res) => {
  * Connects to the upstream, reads only the response headers, then disconnects.
  * Returns { streamType: 'hls' | 'mpegts', contentType: string }
  */
-streamRouter.get('/:channelId/type', requireViewerAuth, async (req, res) => {
+streamRouter.get('/:channelId/type', requireAuth, async (req, res) => {
   const channel = db.getChannel(req.params.channelId);
   if (!channel || !channel.enabled) {
     return res.status(404).json({ error: 'Channel not found or not available' });

@@ -43,7 +43,13 @@ async function loginAdmin(username = 'admin', password = 'admin123') {
 // shared across this whole test file.
 function adminTokenFor(username = 'admin') {
   const { signToken } = require('../src/middleware/auth');
-  return signToken({ id: 1, username });
+  return signToken({ id: 1, username, isAdmin: true });
+}
+
+// Signs a non-admin (regular) token directly, same rationale as above.
+function userTokenFor(id, username) {
+  const { signToken } = require('../src/middleware/auth');
+  return signToken({ id, username, isAdmin: false });
 }
 
 // ── Admin: login ───────────────────────────────────────────────────────────────
@@ -226,6 +232,16 @@ describe('User management', () => {
     expect(res.status).toBe(201);
     expect(res.body.username).toBe('testuser1');
     expect(res.body.id).toBeDefined();
+    expect(res.body.isAdmin).toBe(false);
+  });
+
+  test('POST /api/admin/users can create an admin user', async () => {
+    const res = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'testadmin1', password: 'password123', isAdmin: true });
+    expect(res.status).toBe(201);
+    expect(res.body.isAdmin).toBe(true);
   });
 
   test('POST /api/admin/users rejects duplicate username', async () => {
@@ -249,26 +265,30 @@ describe('User management', () => {
     expect(res.status).toBe(401);
   });
 
-  test('GET /api/admin/users lists created users', async () => {
+  test('GET /api/admin/users lists created users with their isAdmin flag', async () => {
     const res = await request(app)
       .get('/api/admin/users')
       .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
-    expect(res.body.some((u) => u.username === 'testuser1')).toBe(true);
+    const testuser1 = res.body.find((u) => u.username === 'testuser1');
+    expect(testuser1).toBeDefined();
+    expect(testuser1.isAdmin).toBe(false);
+    const testadmin1 = res.body.find((u) => u.username === 'testadmin1');
+    expect(testadmin1.isAdmin).toBe(true);
   });
 
-  test('POST /api/admin/user/login succeeds with valid credentials', async () => {
+  test('the single POST /api/admin/login works for a non-admin user and reports isAdmin: false', async () => {
     const res = await request(app)
-      .post('/api/admin/user/login')
+      .post('/api/admin/login')
       .send({ username: 'testuser1', password: 'password123' });
     expect(res.status).toBe(200);
     expect(res.body.token).toBeDefined();
     expect(res.body.isAdmin).toBe(false);
   });
 
-  test('POST /api/admin/user/login fails with wrong password', async () => {
+  test('POST /api/admin/login fails with wrong password', async () => {
     const res = await request(app)
-      .post('/api/admin/user/login')
+      .post('/api/admin/login')
       .send({ username: 'testuser1', password: 'wrongpassword' });
     expect(res.status).toBe(401);
   });
@@ -296,6 +316,25 @@ describe('User management', () => {
       .delete('/api/admin/users/999999')
       .set('Authorization', `Bearer ${adminToken}`);
     expect(res.status).toBe(404);
+  });
+
+  test('DELETE /api/admin/users/:id refuses to delete the last remaining admin', async () => {
+    // The seeded 'admin' user (id 1) plus 'testadmin1' both exist at this
+    // point in the suite, so demote/delete testadmin1 first to get down to
+    // exactly one admin, then verify that one can't be deleted.
+    const db = require('../src/db');
+    const testadmin = db.getUserByUsername('testadmin1');
+    await request(app)
+      .delete(`/api/admin/users/${testadmin.id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+
+    expect(db.countAdmins()).toBe(1);
+
+    const res = await request(app)
+      .delete('/api/admin/users/1')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/last remaining admin/i);
   });
 
   test('PUT /api/admin/users/:id/password sets a new password an admin defines', async () => {
@@ -349,33 +388,69 @@ describe('User management', () => {
     expect(res.status).toBe(401);
   });
 
-  test('a regular user token cannot access admin-only routes (role separation)', async () => {
-    // Sign a user-role token directly rather than going through the
-    // rate-limited /user/login route (avoids exhausting the login limiter
-    // shared across this file's tests).
-    const { signUserToken } = require('../src/middleware/user-auth');
-    const userToken = signUserToken({ id: 999, username: 'roletest' });
+  test('PUT /api/admin/users/:id/admin grants admin access to an existing user', async () => {
+    const createRes = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ username: 'promoteme', password: 'password123' });
+    const userId = createRes.body.id;
+
+    const res = await request(app)
+      .put(`/api/admin/users/${userId}/admin`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isAdmin: true });
+    expect(res.status).toBe(200);
+    expect(res.body.isAdmin).toBe(true);
+
+    // The promoted user's own token should now pass requireAdmin
+    const loginRes = await request(app)
+      .post('/api/admin/login')
+      .send({ username: 'promoteme', password: 'password123' });
+    expect(loginRes.body.isAdmin).toBe(true);
+
+    const adminCheck = await request(app)
+      .get('/api/admin/users')
+      .set('Authorization', `Bearer ${loginRes.body.token}`);
+    expect(adminCheck.status).toBe(200);
+  });
+
+  test('PUT /api/admin/users/:id/admin refuses to demote the last remaining admin', async () => {
+    const db = require('../src/db');
+    expect(db.countAdmins()).toBeGreaterThanOrEqual(1);
+
+    // Demote every admin except one to get down to exactly 1, then verify
+    // that last one can't be demoted.
+    const admins = db.getAllUsers().filter((u) => u.is_admin);
+    for (const a of admins.slice(1)) {
+      db.setUserIsAdmin(a.id, false);
+    }
+    expect(db.countAdmins()).toBe(1);
+    const lastAdmin = db.getAllUsers().find((u) => u.is_admin);
+
+    const res = await request(app)
+      .put(`/api/admin/users/${lastAdmin.id}/admin`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isAdmin: false });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/last remaining admin/i);
+  });
+
+  test('a non-admin token cannot access admin-only routes (role separation)', async () => {
+    const nonAdminToken = userTokenFor(999, 'roletest');
 
     const res = await request(app)
       .get('/api/admin/users')
-      .set('Authorization', `Bearer ${userToken}`);
+      .set('Authorization', `Bearer ${nonAdminToken}`);
     expect(res.status).toBe(403);
   });
 
-  test('an admin token cannot be used against user-only routes (role separation)', async () => {
-    // requireUserAuth is used for e.g. future user-scoped endpoints; verify
-    // an admin token is rejected there just as a user token is rejected by requireAuth.
-    const { requireUserAuth } = require('../src/middleware/user-auth');
-    const req = { headers: { authorization: `Bearer ${adminToken}` } };
-    const res = {
-      _status: null, _body: null,
-      status(c) { this._status = c; return this; },
-      json(b) { this._body = b; return this; },
-    };
-    const next = jest.fn();
-    requireUserAuth(req, res, next);
-    expect(next).not.toHaveBeenCalled();
-    expect(res._status).toBe(403);
+  test('a non-admin token CAN access the shared viewer routes (requireAuth, not requireAdmin)', async () => {
+    const nonAdminToken = userTokenFor(999, 'roletest');
+
+    const res = await request(app)
+      .get('/api/channels')
+      .set('Authorization', `Bearer ${nonAdminToken}`);
+    expect(res.status).toBe(200);
   });
 });
 

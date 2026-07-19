@@ -64,8 +64,8 @@ app.get('*', (req, res) => {
   if (req.path.startsWith('/guide')) {
     return res.sendFile(path.join(FRONTEND_DIR, 'guide.html'));
   }
-  if (req.path.startsWith('/user-login')) {
-    return res.sendFile(path.join(FRONTEND_DIR, 'user-login.html'));
+  if (req.path.startsWith('/login')) {
+    return res.sendFile(path.join(FRONTEND_DIR, 'login.html'));
   }
   res.sendFile(path.join(FRONTEND_DIR, 'index.html'));
 });
