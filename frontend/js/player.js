@@ -634,3 +634,7 @@ document.addEventListener('DOMContentLoaded', function() {
     logoutBtn.addEventListener('click', logoutUser);
   }
 });
+
+// ── Start ──────────────────────────────────────────────────────────────────────
+window.togglePiP = togglePiP; // expose for inline onclick in HTML
+init();
