@@ -1,7 +1,10 @@
 'use strict';
 
 // ── Auth token ─────────────────────────────────────────────────────────────────
-let authToken = localStorage.getItem('iptv_admin_token') || null;
+// The page-level auth gate (inline script in admin.html) already redirected
+// away if there's no token or the account isn't an admin, so by the time
+// this script runs we always have a valid admin token to work with.
+let authToken = getAuthToken();
 
 // ── State ──────────────────────────────────────────────────────────────────────
 let allSources = [];
@@ -11,38 +14,19 @@ let currentPage = 1;
 const PAGE_SIZE = 50;
 let epgChannelPickerLoaded = false; // lazy-load the (possibly large) EPG id list once
 
-// ── Elements ───────────────────────────────────────────────────────────────────
-const loginScreen  = document.getElementById('login-screen');
-const adminApp     = document.getElementById('admin-app');
-const loginForm    = document.getElementById('login-form');
-const loginError   = document.getElementById('login-error');
-const loginBtn     = document.getElementById('login-btn');
-
 // ── Boot ───────────────────────────────────────────────────────────────────────
 async function boot() {
-  if (authToken) {
-    // Verify token is still valid
-    try {
-      await api('/admin/sources');
-      showApp();
-    } catch {
-      authToken = null;
-      localStorage.removeItem('iptv_admin_token');
-      showLogin();
-    }
-  } else {
-    showLogin();
+  try {
+    // Verify the token is still valid before rendering anything
+    await api('/admin/sources');
+    showApp();
+  } catch {
+    clearAuth();
+    window.location.href = '/login';
   }
 }
 
-function showLogin() {
-  loginScreen.classList.remove('hidden');
-  adminApp.classList.add('hidden');
-}
-
 function showApp() {
-  loginScreen.classList.add('hidden');
-  adminApp.classList.remove('hidden');
   loadSources();
   loadAdminChannels();
   loadEpgSources();
@@ -64,38 +48,9 @@ function copyXmltvUrl() {
   navigator.clipboard.writeText(url).then(() => toast('success', 'XMLTV URL copied'));
 }
 
-// ── Login ──────────────────────────────────────────────────────────────────────
-loginForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  loginError.classList.add('hidden');
-  loginBtn.disabled = true;
-  loginBtn.textContent = 'Signing in…';
-
-  const username = document.getElementById('login-username').value;
-  const password = document.getElementById('login-password').value;
-
-  try {
-    const data = await api('/admin/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-      noAuth: true,
-    });
-    authToken = data.token;
-    localStorage.setItem('iptv_admin_token', authToken);
-    showApp();
-  } catch (err) {
-    loginError.textContent = err.message || 'Login failed';
-    loginError.classList.remove('hidden');
-  } finally {
-    loginBtn.disabled = false;
-    loginBtn.textContent = 'Sign in';
-  }
-});
-
 document.getElementById('logout-btn').addEventListener('click', () => {
-  authToken = null;
-  localStorage.removeItem('iptv_admin_token');
-  showLogin();
+  clearAuth();
+  window.location.href = '/login';
 });
 
 // ── Navigation ─────────────────────────────────────────────────────────────────
@@ -725,13 +680,21 @@ function renderUsersTable() {
   if (!tbody) return;
 
   if (allUsers.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3" style="padding:32px; text-align:center; color:var(--text-faint);">No users yet. Create one above.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4" style="padding:32px; text-align:center; color:var(--text-faint);">No users yet. Create one above.</td></tr>';
     return;
   }
 
+  const myUsername = getAuthUsername();
+
   tbody.innerHTML = allUsers.map((u) => `
     <tr>
-      <td style="font-weight:500;">${esc(u.username)}</td>
+      <td style="font-weight:500;">${esc(u.username)}${u.username === myUsername ? ' <span class="text-muted text-sm">(you)</span>' : ''}</td>
+      <td style="text-align:center;">
+        <label class="toggle" title="${u.isAdmin ? 'Remove admin access' : 'Grant admin access'}">
+          <input type="checkbox" class="user-admin-toggle" data-id="${u.id}" data-username="${esc(u.username)}" ${u.isAdmin ? 'checked' : ''}>
+          <span class="toggle-slider"></span>
+        </label>
+      </td>
       <td class="text-muted text-sm">${esc(formatDate(u.created_at))}</td>
       <td style="text-align:right;">
         <button class="btn btn-secondary btn-sm" data-action="set-user-password" data-id="${u.id}" data-username="${esc(u.username)}">Set Password</button>
@@ -745,21 +708,39 @@ function renderUsersTable() {
   tbody.querySelectorAll('[data-action="delete-user"]').forEach((btn) => {
     btn.addEventListener('click', () => confirmDeleteUser(btn.dataset.id, btn.dataset.username));
   });
+  tbody.querySelectorAll('.user-admin-toggle').forEach((toggle) => {
+    toggle.addEventListener('change', async (e) => {
+      const id = toggle.dataset.id;
+      const wantAdmin = e.target.checked;
+      try {
+        await api(`/admin/users/${id}/admin`, {
+          method: 'PUT',
+          body: JSON.stringify({ isAdmin: wantAdmin }),
+        });
+        toast('success', `${toggle.dataset.username} is ${wantAdmin ? 'now' : 'no longer'} an admin`);
+        await loadUsers();
+      } catch (err) {
+        toggle.checked = !wantAdmin; // revert
+        toast('error', err.message);
+      }
+    });
+  });
 }
 
 document.getElementById('add-user-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const username = document.getElementById('new-user-username').value.trim();
   const password = document.getElementById('new-user-password').value;
+  const isAdmin  = document.getElementById('new-user-is-admin').checked;
   const btn = e.target.querySelector('button[type=submit]');
 
   setBtnLoading(btn, true, 'CREATING…');
   try {
     await api('/admin/users', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, isAdmin }),
     });
-    toast('success', `User "${username}" created`);
+    toast('success', `User "${username}" created${isAdmin ? ' (admin)' : ''}`);
     e.target.reset();
     await loadUsers();
   } catch (err) {

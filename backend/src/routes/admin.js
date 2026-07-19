@@ -7,8 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const rateLimit = require('express-rate-limit');
 
-const { requireAuth, signToken } = require('../middleware/auth');
-const { requireUserAuth, signUserToken } = require('../middleware/user-auth');
+const { requireAdmin, signToken } = require('../middleware/auth');
 const db = require('../db');
 const { parseM3u } = require('../m3uParser');
 const { parseXmltv } = require('../xmltvParser');
@@ -54,28 +53,10 @@ const upload = multer({
 
 // ── Auth ───────────────────────────────────────────────────────────────────────────────
 
+// Single login for every account — admin and regular users alike. The
+// response's `isAdmin` flag tells the frontend whether to offer the admin
+// workspace; it does not otherwise change what the login grants.
 router.post('/login', loginLimiter, async (req, res) => {
-  const { username, password } = req.body;
-  if (!username || !password) {
-    return res.status(400).json({ error: 'Username and password required' });
-  }
-
-  const admin = db.getAdminByUsername(username);
-  if (!admin) {
-    return res.status(401).json({ error: 'Invalid credentials' });
-  }
-
-  const valid = await bcrypt.compare(password, admin.password_hash);
-  if (!valid) {
-    return res.status(401).json({ error: 'Invalid credentials' });
-  }
-
-  const token = signToken({ id: admin.id, username: admin.username });
-  res.json({ token, username: admin.username, isAdmin: true });
-});
-
-// User login endpoint
-router.post('/user/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body;
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password required' });
@@ -91,11 +72,12 @@ router.post('/user/login', loginLimiter, async (req, res) => {
     return res.status(401).json({ error: 'Invalid credentials' });
   }
 
-  const token = signUserToken({ id: user.id, username: user.username });
-  res.json({ token, username: user.username, isAdmin: false });
+  const isAdmin = !!user.is_admin;
+  const token = signToken({ id: user.id, username: user.username, isAdmin });
+  res.json({ token, username: user.username, isAdmin });
 });
 
-router.put('/password', requireAuth, async (req, res) => {
+router.put('/password', requireAdmin, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!currentPassword || !newPassword) {
     return res.status(400).json({ error: 'currentPassword and newPassword required' });
@@ -104,25 +86,25 @@ router.put('/password', requireAuth, async (req, res) => {
     return res.status(400).json({ error: 'New password must be at least 6 characters' });
   }
 
-  const admin = db.getAdminByUsername(req.admin.username);
+  const admin = db.getUserByUsername(req.admin.username);
   const valid = await bcrypt.compare(currentPassword, admin.password_hash);
   if (!valid) {
     return res.status(401).json({ error: 'Current password is incorrect' });
   }
 
   const hash = await bcrypt.hash(newPassword, 10);
-  db.updateAdminPassword(admin.id, hash);
+  db.updateUserPassword(admin.id, hash);
   res.json({ message: 'Password updated successfully' });
 });
 
 // ── User management ────────────────────────────────────────────────────────────────
 
-router.get('/users', requireAuth, (_req, res) => {
-  res.json(db.getAllUsers());
+router.get('/users', requireAdmin, (_req, res) => {
+  res.json(db.getAllUsers().map((u) => ({ ...u, isAdmin: !!u.is_admin, is_admin: undefined })));
 });
 
-router.post('/users', requireAuth, userCreateLimiter, async (req, res) => {
-  const { username, password } = req.body;
+router.post('/users', requireAdmin, userCreateLimiter, async (req, res) => {
+  const { username, password, isAdmin } = req.body;
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password required' });
   }
@@ -137,16 +119,22 @@ router.post('/users', requireAuth, userCreateLimiter, async (req, res) => {
   }
 
   const hash = await bcrypt.hash(password, 10);
-  const userId = db.createUser(username, hash);
-  
-  res.status(201).json({ id: userId, username: username });
+  const userId = db.createUser(username, hash, !!isAdmin);
+
+  res.status(201).json({ id: userId, username, isAdmin: !!isAdmin });
 });
 
-router.delete('/users/:id', requireAuth, (req, res) => {
+router.delete('/users/:id', requireAdmin, (req, res) => {
   const userId = req.params.id;
   const user = db.getUserById(userId);
   if (!user) {
     return res.status(404).json({ error: 'User not found' });
+  }
+
+  // Refuse to delete the last remaining admin — would lock everyone out
+  // of the admin workspace with no way back in short of DB surgery.
+  if (user.is_admin && db.countAdmins() <= 1) {
+    return res.status(400).json({ error: 'Cannot delete the last remaining admin account' });
   }
 
   db.deleteUser(userId);
@@ -155,7 +143,7 @@ router.delete('/users/:id', requireAuth, (req, res) => {
 
 // Admin sets/resets a user's password directly (no current-password needed —
 // this is an admin action, not the user changing their own password).
-router.put('/users/:id/password', requireAuth, async (req, res) => {
+router.put('/users/:id/password', requireAdmin, async (req, res) => {
   const userId = req.params.id;
   const user = db.getUserById(userId);
   if (!user) {
@@ -172,14 +160,33 @@ router.put('/users/:id/password', requireAuth, async (req, res) => {
   res.json({ message: 'Password updated' });
 });
 
+// Toggle whether a user can access the admin workspace.
+router.put('/users/:id/admin', requireAdmin, (req, res) => {
+  const userId = req.params.id;
+  const user = db.getUserById(userId);
+  if (!user) {
+    return res.status(404).json({ error: 'User not found' });
+  }
+
+  const isAdmin = !!req.body.isAdmin;
+
+  // Refuse to demote the last remaining admin — same rationale as delete above.
+  if (user.is_admin && !isAdmin && db.countAdmins() <= 1) {
+    return res.status(400).json({ error: 'Cannot remove admin from the last remaining admin account' });
+  }
+
+  db.setUserIsAdmin(userId, isAdmin);
+  res.json({ id: user.id, isAdmin });
+});
+
 // ── Sources ────────────────────────────────────────────────────────────────────
 
-router.get('/sources', requireAuth, (_req, res) => {
+router.get('/sources', requireAdmin, (_req, res) => {
   res.json(db.getSources());
 });
 
 // Add a URL-based source
-router.post('/sources/url', requireAuth, async (req, res) => {
+router.post('/sources/url', requireAdmin, async (req, res) => {
   const { name, url } = req.body;
   if (!name || !url) {
     return res.status(400).json({ error: 'name and url are required' });
@@ -196,7 +203,7 @@ router.post('/sources/url', requireAuth, async (req, res) => {
 });
 
 // Add a file-based source
-router.post('/sources/file', requireAuth, upload.single('file'), (req, res) => {
+router.post('/sources/file', requireAdmin, upload.single('file'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'M3U file is required' });
   }
@@ -206,7 +213,7 @@ router.post('/sources/file', requireAuth, upload.single('file'), (req, res) => {
   res.status(201).json(db.getSource(id));
 });
 
-router.delete('/sources/:id', requireAuth, (req, res) => {
+router.delete('/sources/:id', requireAdmin, (req, res) => {
   const source = db.getSource(req.params.id);
   if (!source) {
     return res.status(404).json({ error: 'Source not found' });
@@ -222,7 +229,7 @@ router.delete('/sources/:id', requireAuth, (req, res) => {
 });
 
 // Sync/parse a source - fetch the M3U and import channels
-router.post('/sources/:id/sync', requireAuth, async (req, res) => {
+router.post('/sources/:id/sync', requireAdmin, async (req, res) => {
   const source = db.getSource(req.params.id);
   if (!source) {
     return res.status(404).json({ error: 'Source not found' });
@@ -260,7 +267,7 @@ router.post('/sources/:id/sync', requireAuth, async (req, res) => {
 
 // ── Channels (admin view) ──────────────────────────────────────────────────────
 
-router.get('/channels', requireAuth, (req, res) => {
+router.get('/channels', requireAdmin, (req, res) => {
   const filters = {};
   if (req.query.sourceId) filters.sourceId = req.query.sourceId;
   if (req.query.group) filters.group = req.query.group;
@@ -269,12 +276,12 @@ router.get('/channels', requireAuth, (req, res) => {
   res.json(db.getChannels(filters));
 });
 
-router.get('/channels/groups', requireAuth, (req, res) => {
+router.get('/channels/groups', requireAdmin, (req, res) => {
   res.json(db.getGroups(req.query.sourceId || null));
 });
 
 // Toggle a single channel
-router.put('/channels/:id/enabled', requireAuth, (req, res) => {
+router.put('/channels/:id/enabled', requireAdmin, (req, res) => {
   const channel = db.getChannel(req.params.id);
   if (!channel) return res.status(404).json({ error: 'Channel not found' });
 
@@ -284,7 +291,7 @@ router.put('/channels/:id/enabled', requireAuth, (req, res) => {
 });
 
 // #6 — Set/clear tvg-id override for a channel
-router.put('/channels/:id/tvg-id-override', requireAuth, (req, res) => {
+router.put('/channels/:id/tvg-id-override', requireAdmin, (req, res) => {
   const channel = db.getChannel(req.params.id);
   if (!channel) return res.status(404).json({ error: 'Channel not found' });
 
@@ -294,7 +301,7 @@ router.put('/channels/:id/tvg-id-override', requireAuth, (req, res) => {
 });
 
 // Bulk toggle by group
-router.put('/channels/bulk/group', requireAuth, (req, res) => {
+router.put('/channels/bulk/group', requireAdmin, (req, res) => {
   const { sourceId, group, enabled } = req.body;
   if (!sourceId || !group || enabled === undefined) {
     return res.status(400).json({ error: 'sourceId, group and enabled are required' });
@@ -304,7 +311,7 @@ router.put('/channels/bulk/group', requireAuth, (req, res) => {
 });
 
 // Bulk toggle all channels in a source
-router.put('/channels/bulk/all', requireAuth, (req, res) => {
+router.put('/channels/bulk/all', requireAdmin, (req, res) => {
   const { sourceId, enabled } = req.body;
   if (!sourceId || enabled === undefined) {
     return res.status(400).json({ error: 'sourceId and enabled are required' });
@@ -315,11 +322,11 @@ router.put('/channels/bulk/all', requireAuth, (req, res) => {
 
 // ── EPG Sources ────────────────────────────────────────────────────────────────
 
-router.get('/epg/sources', requireAuth, (_req, res) => {
+router.get('/epg/sources', requireAdmin, (_req, res) => {
   res.json(db.getEpgSources());
 });
 
-router.post('/epg/sources', requireAuth, async (req, res) => {
+router.post('/epg/sources', requireAdmin, async (req, res) => {
   const { name, url } = req.body;
   if (!name || !url) return res.status(400).json({ error: 'name and url are required' });
   try { new URL(url); } catch { return res.status(400).json({ error: 'Invalid URL format' }); }
@@ -328,14 +335,14 @@ router.post('/epg/sources', requireAuth, async (req, res) => {
   res.status(201).json(db.getEpgSource(id));
 });
 
-router.delete('/epg/sources/:id', requireAuth, (req, res) => {
+router.delete('/epg/sources/:id', requireAdmin, (req, res) => {
   const source = db.getEpgSource(req.params.id);
   if (!source) return res.status(404).json({ error: 'EPG source not found' });
   db.deleteEpgSource(req.params.id);
   res.json({ message: 'EPG source deleted' });
 });
 
-router.post('/epg/sources/:id/sync', requireAuth, async (req, res) => {
+router.post('/epg/sources/:id/sync', requireAdmin, async (req, res) => {
   const source = db.getEpgSource(req.params.id);
   if (!source) return res.status(404).json({ error: 'EPG source not found' });
 
@@ -355,17 +362,17 @@ router.post('/epg/sources/:id/sync', requireAuth, async (req, res) => {
 
 // GET /api/admin/epg/channels?search=  — searchable list of known EPG ids
 // from synced feeds, used to power the manual channel-mapping picker.
-router.get('/epg/channels', requireAuth, (req, res) => {
+router.get('/epg/channels', requireAdmin, (req, res) => {
   res.json(db.getEpgChannels(req.query.search || ''));
 });
 
 // ── EPG auto-sync info & manual sync-all ──────────────────────────────────────
 
-router.get('/epg/auto-sync', requireAuth, (_req, res) => {
+router.get('/epg/auto-sync', requireAdmin, (_req, res) => {
   res.json(scheduler.getInfo());
 });
 
-router.post('/epg/sources/sync-all', requireAuth, async (_req, res) => {
+router.post('/epg/sources/sync-all', requireAdmin, async (_req, res) => {
   // Kick off the sync in the background — don't await so the HTTP response is immediate
   scheduler.syncAll().catch((err) => console.error('[sync-all]', err.message));
   res.json({ message: 'Sync started for all EPG sources' });
@@ -373,11 +380,11 @@ router.post('/epg/sources/sync-all', requireAuth, async (_req, res) => {
 
 // ── M3U auto-sync info & manual sync-all (#16) ────────────────────────────────
 
-router.get('/sources/auto-sync', requireAuth, (_req, res) => {
+router.get('/sources/auto-sync', requireAdmin, (_req, res) => {
   res.json(m3uScheduler.getInfo());
 });
 
-router.post('/sources/sync-all', requireAuth, async (_req, res) => {
+router.post('/sources/sync-all', requireAdmin, async (_req, res) => {
   m3uScheduler.syncAll().catch((err) => console.error('[m3u-sync-all]', err.message));
   res.json({ message: 'M3U auto-sync started for all URL sources' });
 });

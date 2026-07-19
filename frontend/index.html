@@ -11,11 +11,11 @@
   <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/main.css">
   <script src="/js/theme.js"></script>
-  <!-- Auth gate: redirect to login immediately if no viewer token is present,
+  <!-- Auth gate: redirect to login immediately if no token is present,
        before any channel/player UI is rendered (avoids a flash of content). -->
   <script>
-    if (!localStorage.getItem('userToken') && !localStorage.getItem('iptv_admin_token')) {
-      window.location.replace('/user-login?next=' + encodeURIComponent(location.pathname + location.search));
+    if (!localStorage.getItem('iptv_token')) {
+      window.location.replace('/login?next=' + encodeURIComponent(location.pathname + location.search));
     }
   </script>
   <!-- HLS.js for HLS stream support -->
@@ -59,8 +59,7 @@
 
     <div class="sidebar-footer">
       <a href="/guide">GUIDE</a>
-      <a href="/admin">ADMIN</a>
-      <a href="/user-login">USER LOGIN</a>
+      <a href="/admin" id="admin-link" class="hidden">ADMIN</a>
       <div id="user-info" class="hidden" style="display:flex; align-items:center; gap:8px;">
         <span>Logged in as <strong id="current-username"></strong></span>
         <button id="logout-user" type="button">Logout</button>
@@ -131,7 +130,7 @@
 <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
 <div id="toast-container"></div>
 
-<script src="/js/viewer-auth.js"></script>
+<script src="/js/auth.js"></script>
 <script src="/js/player.js"></script>
 </body>
 </html>

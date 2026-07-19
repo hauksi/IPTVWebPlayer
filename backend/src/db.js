@@ -55,17 +55,11 @@ function initDb() {
       UNIQUE(source_id, stream_url)
     );
 
-    CREATE TABLE IF NOT EXISTS admins (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      username TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
+      is_admin INTEGER DEFAULT 0,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -108,26 +102,54 @@ function initDb() {
     CREATE INDEX IF NOT EXISTS idx_epg_channels_tvg_id ON epg_channels(tvg_id);
   `);
 
-  // Create default admin user if none exists
-  const adminCount = database.prepare('SELECT COUNT(*) as count FROM admins').get();
-  if (adminCount.count === 0) {
-    const defaultPassword = 'admin123';
-    const hash = bcrypt.hashSync(defaultPassword, 10);
-    database.prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)').run('admin', hash);
-    console.log('\n' + '='.repeat(50));
-    console.log('Default admin account created:');
-    console.log('  Username: admin');
-    console.log('  Password: admin123');
-    console.log('Change the password after first login!');
-    console.log('='.repeat(50) + '\n');
-  }
-
   // ── Migrations ────────────────────────────────────────────────────────────────
   // Add tvg_id_override column if it doesn't exist (migration for existing DBs)
   const cols = database.pragma('table_info(channels)').map((c) => c.name);
   if (!cols.includes('tvg_id_override')) {
     database.exec(`ALTER TABLE channels ADD COLUMN tvg_id_override TEXT DEFAULT ''`);
     console.log('[DB] Migrated: added tvg_id_override column to channels');
+  }
+
+  // Add is_admin column to users if upgrading from a version that predates it
+  const userCols = database.pragma('table_info(users)').map((c) => c.name);
+  if (!userCols.includes('is_admin')) {
+    database.exec(`ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0`);
+    console.log('[DB] Migrated: added is_admin column to users');
+  }
+
+  // One-time migration: earlier versions kept a separate `admins` table.
+  // Fold any existing admin accounts into `users` (preserving their real
+  // password hash — do NOT reset to the default) and mark them is_admin=1,
+  // then retire the old table so `users` is the single source of truth.
+  const tableExists = (name) =>
+    !!database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name = ?").get(name);
+
+  if (tableExists('admins')) {
+    const oldAdmins = database.prepare('SELECT username, password_hash FROM admins').all();
+    const upsert = database.prepare(`
+      INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, 1)
+      ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash, is_admin = 1
+    `);
+    for (const a of oldAdmins) {
+      upsert.run(a.username, a.password_hash);
+    }
+    database.exec('DROP TABLE admins');
+    console.log(`[DB] Migrated: merged ${oldAdmins.length} admin account(s) into users, dropped admins table`);
+  }
+
+  // Create a default admin user if none exists (fresh install, or an
+  // upgrade where the admins table never existed for some reason)
+  const adminCount = database.prepare('SELECT COUNT(*) as count FROM users WHERE is_admin = 1').get();
+  if (adminCount.count === 0) {
+    const defaultPassword = 'admin123';
+    const hash = bcrypt.hashSync(defaultPassword, 10);
+    database.prepare('INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, 1)').run('admin', hash);
+    console.log('\n' + '='.repeat(50));
+    console.log('Default admin account created:');
+    console.log('  Username: admin');
+    console.log('  Password: admin123');
+    console.log('Change the password after first login!');
+    console.log('='.repeat(50) + '\n');
   }
 }
 
@@ -426,17 +448,10 @@ function getNowPlayingMap() {
   return result;
 }
 
-// ── Admin operations ───────────────────────────────────────────────────────────
-
-function getAdminByUsername(username) {
-  return getDb().prepare('SELECT * FROM admins WHERE username = ?').get(username);
-}
-
-function updateAdminPassword(id, passwordHash) {
-  getDb().prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(passwordHash, id);
-}
-
 // ── User operations ───────────────────────────────────────────────────────────────
+// Single users table for both admin and regular accounts, distinguished by
+// the is_admin flag. is_admin only changes who can reach /admin — everyone
+// (admin or not) can view the player/guide once logged in.
 
 function getUserByUsername(username) {
   return getDb().prepare('SELECT * FROM users WHERE username = ?').get(username);
@@ -446,10 +461,10 @@ function getUserById(id) {
   return getDb().prepare('SELECT * FROM users WHERE id = ?').get(id);
 }
 
-function createUser(username, passwordHash) {
+function createUser(username, passwordHash, isAdmin = false) {
   const result = getDb()
-    .prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)')
-    .run(username, passwordHash);
+    .prepare('INSERT INTO users (username, password_hash, is_admin) VALUES (?, ?, ?)')
+    .run(username, passwordHash, isAdmin ? 1 : 0);
   return result.lastInsertRowid;
 }
 
@@ -457,8 +472,16 @@ function updateUserPassword(id, passwordHash) {
   getDb().prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
 }
 
+function setUserIsAdmin(id, isAdmin) {
+  getDb().prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(isAdmin ? 1 : 0, id);
+}
+
 function getAllUsers() {
-  return getDb().prepare('SELECT id, username, created_at FROM users ORDER BY created_at DESC').all();
+  return getDb().prepare('SELECT id, username, is_admin, created_at FROM users ORDER BY created_at DESC').all();
+}
+
+function countAdmins() {
+  return getDb().prepare('SELECT COUNT(*) as count FROM users WHERE is_admin = 1').get().count;
 }
 
 function deleteUser(id) {
@@ -482,13 +505,13 @@ module.exports = {
   setChannelsEnabledByGroup,
   setAllChannelsEnabled,
   getGroups,
-  getAdminByUsername,
-  updateAdminPassword,
   getUserByUsername,
   getUserById,
   createUser,
   updateUserPassword,
+  setUserIsAdmin,
   getAllUsers,
+  countAdmins,
   deleteUser,
   // EPG
   getEpgSources,

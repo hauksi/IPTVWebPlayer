@@ -74,7 +74,7 @@ async function refreshViewerCounts() {
       viewerCounts = {};
       return;
     }
-    const res = await viewerFetch(
+    const res = await authFetch(
       `/api/stream/viewers?ids=${ids.join(',')}&excludeSessionId=${encodeURIComponent(MY_SESSION_ID)}`
     );
     if (!res.ok) return;
@@ -165,7 +165,7 @@ async function togglePiP() {
 // ── Fetch channels from API ────────────────────────────────────────────────────
 async function loadChannels() {
   try {
-    const res = await viewerFetch('/api/channels');
+    const res = await authFetch('/api/channels');
     if (!res.ok) throw new Error('Failed to load channels');
     allChannels = await res.json();
     populateGroupFilter();
@@ -330,7 +330,7 @@ function showJoinDialog(channelName, count) {
 
 // ── Playback ───────────────────────────────────────────────────────────────────
 function sendHeartbeat(channelId) {
-  viewerFetch(`/api/stream/${channelId}/heartbeat`, {
+  authFetch(`/api/stream/${channelId}/heartbeat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sessionId: MY_SESSION_ID })
@@ -350,7 +350,7 @@ function stopHeartbeat(channelId) {
   }
   if (channelId) {
     navigator.sendBeacon(`/api/stream/${channelId}/heartbeat?sessionId=${MY_SESSION_ID}&_method=DELETE`);
-    viewerFetch(`/api/stream/${channelId}/heartbeat`, {
+    authFetch(`/api/stream/${channelId}/heartbeat`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId: MY_SESSION_ID })
@@ -398,7 +398,7 @@ async function playChannel(ch) {
 
   let streamType = 'mpegts';
   try {
-    const typeRes = await viewerFetch(`/api/stream/${ch.id}/type`);
+    const typeRes = await authFetch(`/api/stream/${ch.id}/type`);
     if (typeRes.ok) {
       const data = await typeRes.json();
       streamType = data.streamType;
@@ -477,7 +477,7 @@ window.addEventListener('beforeunload', () => {
 // ── EPG ────────────────────────────────────────────────────────────────────────
 async function loadEpg(channelId) {
   try {
-    const res = await viewerFetch(`/api/epg/${channelId}`);
+    const res = await authFetch(`/api/epg/${channelId}`);
     if (!res.ok) return;
     const { current, next } = await res.json();
     displayEpg(current, next, channelId);
@@ -590,36 +590,34 @@ let userToken = null;
 
 function checkUserAuth() {
   // Reaching this page at all means the auth gate already found a valid
-  // token (admin or regular user) — this just drives the "logged in as X /
-  // logout" UI, so it works whichever kind of account is signed in.
-  const username = getViewerUsername();
+  // token — this drives the "logged in as X / logout" UI and reveals the
+  // ADMIN link only for accounts with isAdmin: true.
+  const username = getAuthUsername();
 
   if (username) {
     currentUser = username;
-    userToken = getViewerToken();
+    userToken = getAuthToken();
 
     const userInfo = document.getElementById('user-info');
     const currentUsername = document.getElementById('current-username');
     const logoutBtn = document.getElementById('logout-user');
-    const userLoginLink = document.querySelector('a[href="/user-login"]');
+    const adminLink = document.getElementById('admin-link');
 
     if (userInfo) userInfo.classList.remove('hidden');
     if (currentUsername) currentUsername.textContent = username;
     if (logoutBtn) logoutBtn.classList.remove('hidden');
-    if (userLoginLink) userLoginLink.classList.add('hidden');
+    if (adminLink && isAuthAdmin()) adminLink.classList.remove('hidden');
   }
 }
 
 function logoutUser() {
-  localStorage.removeItem('userToken');
-  localStorage.removeItem('currentUser');
-  localStorage.removeItem('iptv_admin_token'); // also clear an admin session if present
+  clearAuth();
   currentUser = null;
   userToken = null;
 
-  // Login is now mandatory to view the player/guide at all, so always
-  // send the user to the login page rather than just hiding the UI badge.
-  window.location.href = '/user-login';
+  // Login is mandatory to view the player/guide at all, so always send the
+  // user to the login page rather than just hiding the UI badge.
+  window.location.href = '/login';
 }
 
 // ── Event Listeners ────────────────────────────────────────────────────────────────
